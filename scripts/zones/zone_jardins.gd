@@ -32,6 +32,9 @@ func construire() -> void:
 	_fleurs_geantes()
 	_parterres()
 	_statues()
+	if kit_present():
+		_vegetation_kit()
+	_faune()
 	_terminer()
 	if etape >= 3:
 		_crepuscule()
@@ -310,6 +313,162 @@ func _statues() -> void:
 				continue
 			var aile := _repere * Basis(Vector3.FORWARD, s * 0.35)
 			_boule(Vector3(2.2, 2.6, 0.18), p + _repere * Vector3(s * 1.2, 3.6, 0), "ruine", aile)
+
+
+# ---------------------------------------------------------------- végétation (kit nature)
+
+# Couleur moyenne des feuillages du plateau, sous le coucher de soleil éternel.
+const ROSE := Color("f2a2c9")
+const VIOLET := Color("b58be3")
+const ORANGE := Color("f0a062")
+
+
+## Vrai si on peut planter en p : ni sur le palais, ni sur l'allée, le bassin ou l'arrivée de l'escalier.
+func _plantable(p: Vector2, marge := 0.0) -> bool:
+	if p.distance_to(Relief.JARDINS) > Relief.JARDINS_RAYON - 6.0:
+		return false
+	if p.distance_to(_xz(_palais)) < 31.0 + marge or p.distance_to(_xz(_arrivee)) < 13.0 + marge:
+		return false
+	if Relief._distance_segment(p, _xz(_arrivee), _xz(_l(0, 0, 26))) < 8.0 + marge:
+		return false
+	return p.distance_to(_xz(_l(0, 0, 33))) > 12.0 + marge
+
+
+func _vegetation_kit() -> void:
+	# L'allée : des cerisiers en fleurs de chaque côté, comme au Jardin des Cerisiers de la Cité.
+	var debut := _arrivee
+	var fin := _l(0, 0, 26)
+	var d := fin - debut
+	d.y = 0
+	var cote := d.normalized().cross(Vector3.UP)
+	var n := int(d.length() / 13.0)
+	for k in n:
+		var t := (k + 0.6) / n
+		for s: float in [-1.0, 1.0]:
+			var p := _xz(debut.lerp(fin, t) + cote * s * 8.5)
+			_cerisier(_v(p, -0.1), _hasard.randf_range(0.85, 1.05))
+			for i in 4:
+				var q := p + Vector2(_hasard.randf_range(-2.5, 2.5), _hasard.randf_range(-2.5, 2.5))
+				_nature("trefle_1" if i % 2 else "herbe_fine_1", _v(q, -0.05), 0.0, _hasard.randf() * TAU, 50.0, Color.WHITE, 0.9, false)
+
+	# Arbres du plateau, feuillages roses, violets et orangés du coucher de soleil éternel.
+	var places: Array[Vector2] = []
+	var essais := 0
+	while places.size() < 34 and essais < 2000:
+		essais += 1
+		var a := _hasard.randf() * TAU
+		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * _hasard.randf_range(60.0, Relief.JARDINS_RAYON - 8.0)
+		if not _plantable(p, 6.0):
+			continue
+		var libre := true
+		for q in places:
+			if q.distance_to(p) < 14.0:
+				libre = false
+				break
+		if not libre:
+			continue
+		places.append(p)
+		var teintes := [ROSE, VIOLET, ORANGE, ROSE]
+		var famille := KIT_TORDUS if places.size() % 3 != 0 else KIT_ARBRES
+		_arbre_kit(famille, _v(p, 0.0), _hasard.randf_range(12.0, 20.0), teintes[places.size() % 4])
+		for i in 3:
+			var q := p + Vector2(_hasard.randf_range(-4, 4), _hasard.randf_range(-4, 4))
+			_nature("buisson_fleuri" if i == 0 else "fleurs_1", _v(q, -0.1), 0.0, _hasard.randf() * TAU, 70.0, teintes[(places.size() + i) % 4], _hasard.randf_range(0.7, 1.1), false)
+
+	# Autour du palais, là où est né l'Oubli : des arbres morts, gris, et des rochers effondrés.
+	for k in 9:
+		var a := PI * 0.15 + PI * 0.7 * k / 8.0
+		var p := _xz(_l(cos(a) * 40.0, 0, -sin(a) * 40.0))
+		if p.distance_to(Relief.JARDINS) > Relief.JARDINS_RAYON - 6.0:
+			continue
+		_arbre_kit(KIT_MORTS, _v(p, 0.0), _hasard.randf_range(9.0, 14.0))
+	for k in 16:
+		var a := _hasard.randf() * TAU
+		var p := _xz(_palais) + Vector2(cos(a), sin(a)) * _hasard.randf_range(30.0, 45.0)
+		if not _plantable(p, -1.0):
+			continue
+		var h := _hasard.randf_range(0.8, 2.0)
+		_nature(KIT_ROCHERS[k % 3], _v(p, -0.3 * h), h, _hasard.randf() * TAU)
+
+	# Parterres : massifs fleuris dans les anciennes haies.
+	for s: float in [-1.0, 1.0]:
+		for k in 5:
+			var c := _l(s * 26.0, 0, 34.0 + k * 13.0)
+			var teintes := [ROSE, VIOLET, ORANGE]
+			for i in 5:
+				var q := c + _repere * Vector3(_hasard.randf_range(-3.5, 3.5), 0, _hasard.randf_range(-3.5, 3.5))
+				_nature("fleurs_1" if i % 2 else "buisson_fleuri", _v(_xz(q), -0.1), 0.0, _hasard.randf() * TAU, 70.0,
+						teintes[(k + i) % 3], _hasard.randf_range(0.6, 0.9), false)
+			# Pas japonais qui relient le parterre à l'allée.
+			for i in 4:
+				var q := _l(s * (20.0 - i * 2.3), 0, 34.0 + k * 13.0 + _hasard.randf_range(-0.4, 0.4))
+				_nature("pas_japonais", _v(_xz(q), 0.0), 0.0, _hasard.randf() * TAU, 60.0, Color.WHITE, 1.0, false)
+
+	# Herbes folles sur tout le plateau.
+	var faites := 0
+	while faites < 1800:
+		var a := _hasard.randf() * TAU
+		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * sqrt(_hasard.randf()) * (Relief.JARDINS_RAYON - 4.0)
+		if not _plantable(p, -3.0):
+			continue
+		faites += 1
+		_nature(KIT_HERBES[faites % KIT_HERBES.size()], _v(p, -0.05), 0.0, _hasard.randf() * TAU, 45.0,
+				Color.WHITE, _hasard.randf_range(0.7, 1.2), false)
+
+
+# ---------------------------------------------------------------- habitants des Jardins
+
+const ANIMAUX := "res://modeles/animaux/"
+const HABITANTS := "res://modeles/habitants/"
+const ANIMS_GENS := {"marche": ["Walk"], "repos": ["Idle", "Idle_Neutral", "Interact"], "fuite": ["Run"], "salut": ["Wave"]}
+
+
+## Deux chevaux blancs et des biches qui paissent entre les parterres, un jardinier qui soigne les fleurs,
+## des visiteurs qui remontent l'allée, et le vieux mage, gardien des Jardins, sur le belvédère.
+func _faune() -> void:
+	for i in 2:
+		var p := _l(_hasard.randf_range(-40, 40), 0, _hasard.randf_range(60, 90))
+		var f := _figurant(ANIMAUX + "cheval_blanc.glb", 1.9, Figurant.Genre.CALME, p)
+		f.rayon = 18.0
+		f.pauses = Vector2(6, 14)
+		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
+	for i in 3:
+		var a := TAU * i / 3.0 + 0.4
+		var p := _v(Relief.JARDINS + Vector2(cos(a), sin(a)) * 95.0, 0.0)
+		var f := _figurant(ANIMAUX + "biche.glb", 1.4, Figurant.Genre.SAUVAGE, p)
+		f.rayon = 14.0
+		f.vitesse = 0.9
+		f.vitesse_fuite = 7.0
+		f.pauses = Vector2(5, 12)
+		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
+	# Le jardinier passe de parterre en parterre.
+	var trajet: Array[Vector3] = []
+	for k in 5:
+		trajet.append(_l(-21.0 + (k % 2) * 42.0, 0, 34.0 + k * 13.0))
+	for i in trajet.size():
+		trajet[i].y = _sol(trajet[i].x, trajet[i].z)
+	var j := _figurant(HABITANTS + "fermier.glb", 1.78, Figurant.Genre.HABITANT, trajet[0])
+	j.trajet = trajet
+	j.pauses = Vector2(5, 10)
+	j.anims = ANIMS_GENS
+	# Des visiteurs qui remontent l'allée jusqu'au palais.
+	for i in 2:
+		var allee: Array[Vector3] = []
+		for k in 4:
+			var q := _arrivee.lerp(_l(0, 0, 26), k / 3.0) + _repere.x * (3.0 if i == 0 else -3.0)
+			q.y = _sol(q.x, q.z)
+			allee.append(q)
+		var v := _figurant(HABITANTS + ("villageois.glb" if i == 0 else "noble.glb"), 1.78, Figurant.Genre.HABITANT, allee[i + 1])
+		v.trajet = allee
+		v.pauses = Vector2(2, 6)
+		v.anims = ANIMS_GENS
+	# Le vieux mage, gardien des Jardins, contemple la Cité depuis le belvédère.
+	var vers_cite := Vector3(-_arrivee.x, 0, -_arrivee.z).normalized()
+	var m := _figurant(HABITANTS + "mage.glb", 2.4, Figurant.Genre.HABITANT, _arrivee + vers_cite * 5.0 + _repere.x * 3.0)
+	m.rayon = 1.5
+	m.pauses = Vector2(10, 20)
+	m.point_de_regard = _arrivee + vers_cite * 60.0
+	m.anims = {"marche": ["Walk"], "repos": ["Idle"], "fuite": ["Run"], "salut": ["Spell1"]}
 
 
 # ---------------------------------------------------------------- crépuscule éternel (étape 3)

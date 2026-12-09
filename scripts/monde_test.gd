@@ -181,6 +181,13 @@ func _creer_place() -> void:
 	ville.construire()
 	_place.add_child(ville)
 	add_child(_place)
+	# Les habitants et les animaux de la Cité (après la place : ils ont besoin de sa hauteur).
+	var habitants := HabitantsCite.new()
+	habitants.name = "Habitants"
+	habitants.etape = etape
+	habitants.joueur = _joueur
+	_place.add_child(habitants)
+	habitants.construire()
 
 
 ## Les passages (Pont des Arches, Escalier du Crépuscule) restent chargés ;

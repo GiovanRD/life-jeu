@@ -77,6 +77,33 @@ func _preparer(graine: int) -> void:
 
 func _terminer() -> void:
 	_construire_lots()
+	# Les figurants (habitants, animaux) entrent en scène une fois entièrement réglés.
+	# Hors de l'arbre (région construite en arrière-plan), leur modèle est préparé tout de suite, sur ce fil.
+	for f: Figurant in _figurants:
+		add_child(f)
+		if not is_inside_tree():
+			f.preparer()
+	_figurants.clear()
+
+
+var _figurants: Array[Figurant] = []
+var _numero_figurant := 0
+
+
+## Crée un habitant ou un animal (voir Figurant). Il est ajouté à la scène par _terminer().
+## `relief` : il suit le relief du monde ; sinon il marche à la hauteur fixe `sol`.
+func _figurant(modele: String, hauteur: float, genre: Figurant.Genre, pos: Vector3, relief := true, sol := 0.0) -> Figurant:
+	var f := Figurant.new()
+	_numero_figurant += 1
+	f.name = "%s_%d" % [modele.get_file().get_basename(), _numero_figurant]
+	f.modele = modele
+	f.hauteur = hauteur
+	f.genre = genre
+	f.position = pos
+	f.sol_relief = relief
+	f.sol_fixe = sol
+	_figurants.append(f)
+	return f
 
 
 ## Hauteur du terrain sous (x, z), dans le repère du nœud.
@@ -335,17 +362,79 @@ func _construire_lots() -> void:
 		var liste: Array = lot["t"]
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
+		var couleurs: Array = lot.get("c", [])
+		multi.use_colors = not couleurs.is_empty()
 		multi.mesh = lot["maillage"]
 		multi.instance_count = liste.size()
 		for i in liste.size():
 			multi.set_instance_transform(i, liste[i])
+			if multi.use_colors:
+				multi.set_instance_color(i, couleurs[i])
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = multi
-		instance.material_override = _mat(lot["materiau"])
-		if lot["materiau"] in SANS_OMBRE:
+		if lot["materiau"] != "":    # "" = modèle du kit, qui garde ses propres matériaux
+			instance.material_override = _mat(lot["materiau"])
+		if lot["materiau"] in SANS_OMBRE or lot.get("sans_ombre", false):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if lot.get("fin", 0.0) > 0.0:
+			instance.visibility_range_end = lot["fin"]
+			instance.visibility_range_end_margin = lot["fin"] * 0.15
+			instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(instance)
 	_lots.clear()
+
+
+# ---------------------------------------------------------------- kit nature (modèles libres)
+
+## Modèles du « Stylized Nature MegaKit » (Quaternius, CC0), préparés par outils/importer_modeles_libres.gd.
+const KIT := "res://modeles/nature_kit/"
+const KIT_ARBRES := ["arbre_1", "arbre_2", "arbre_3", "arbre_4", "arbre_5"]
+const KIT_TORDUS := ["arbre_tordu_1", "arbre_tordu_2", "arbre_tordu_3", "arbre_tordu_4", "arbre_tordu_5"]
+const KIT_PINS := ["pin_1", "pin_2", "pin_3", "pin_4", "pin_5"]
+const KIT_MORTS := ["arbre_mort_1", "arbre_mort_2", "arbre_mort_3", "arbre_mort_4", "arbre_mort_5"]
+const KIT_HERBES := ["herbe", "herbe_fine_1", "herbe_fine_2", "herbe_haute", "trefle_1", "trefle_2"]
+const KIT_ROCHERS := ["rocher_1", "rocher_2", "rocher_3"]
+const PAQUET := 64.0      # taille des paquets (m) : chaque paquet est coupé hors champ séparément
+## Clarté moyenne (linéaire) des textures de feuillage passées en gris : 0,8 en sRVB.
+const GRIS_FEUILLAGE := 0.6038
+
+
+static func kit_present() -> bool:
+	return ResourceLoader.exists(KIT + "arbre_1.res")
+
+
+## Pose un modèle du kit : `hauteur` = hauteur voulue en mètres (0 = taille d'origine × `echelle`).
+## `fin` = distance au-delà de laquelle il n'est plus dessiné (herbes, petites plantes), 0 = toujours.
+## `teinte` colore le feuillage (feuilles dorées, cerisiers roses…) sans toucher au tronc.
+## Renvoie l'échelle appliquée (0 si le modèle manque).
+func _nature(nom: String, pied: Vector3, hauteur := 0.0, angle := 0.0, fin := 0.0, teinte := Color.WHITE,
+		echelle := 1.0, ombre := true) -> float:
+	var m := maillage_modele(KIT + nom + ".res")
+	if m == null:
+		return 0.0
+	var s := echelle if hauteur <= 0.0 else hauteur / maxf(m.get_aabb().size.y, 0.01)
+	var cellule := Vector2i(floori((pied.x + position.x) / PAQUET), floori((pied.z + position.z) / PAQUET))
+	var cle := "kit:%d:%s:%d" % [m.get_instance_id(), cellule, int(fin)]
+	if not _lots.has(cle):
+		_lots[cle] = {"maillage": m, "materiau": "", "t": [], "c": [], "fin": fin, "sans_ombre": not ombre}
+	_lots[cle]["t"].append(Transform3D(_ry(angle).scaled(Vector3.ONE * s), pied))
+	# Couleur de l'instance : seul le feuillage l'utilise (texture en gris, voir outils/importer_modeles_libres.gd).
+	# `teinte` = couleur moyenne voulue pour les feuilles (sRVB) ; blanc = couleur naturelle du modèle.
+	var c: Color = m.get_meta("feuillage", Color.WHITE) if teinte == Color.WHITE else teinte
+	_lots[cle]["c"].append(c.srgb_to_linear() / GRIS_FEUILLAGE if c != Color.WHITE else Color.WHITE)
+	return s
+
+
+## Arbre du kit avec son tronc solide. `famille` = KIT_ARBRES, KIT_TORDUS, KIT_PINS ou KIT_MORTS.
+func _arbre_kit(famille: Array, pied: Vector3, hauteur: float, teinte := Color.WHITE) -> void:
+	var nom: String = famille[_hasard.randi() % famille.size()]
+	var s := _nature(nom, pied - Vector3(0, 0.15, 0), hauteur, _hasard.randf() * TAU, 0.0, teinte)
+	if s <= 0.0:
+		return
+	var tronc := CylinderShape3D.new()
+	tronc.radius = clampf(hauteur * (0.045 if famille == KIT_TORDUS else 0.03), 0.3, 1.6)
+	tronc.height = 5.0
+	_solide(tronc, Transform3D(Basis(), pied + Vector3(0, 2.5, 0)))
 
 
 func _solide(forme: Shape3D, t: Transform3D) -> void:

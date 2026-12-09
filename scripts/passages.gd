@@ -3,26 +3,27 @@ extends Batisseur
 ## Les passages qui partent de la Cité (fiche projet, page « Les passages entre les lieux ») :
 ##   a · le Pont des Arches : un long pont de pierre blanche au-dessus de la rivière, bordé de lanternes,
 ##       vers la Forêt des Murmures ;
-##   f · l'Escalier du Crépuscule : un escalier de lumière qui monte vers les Jardins du Crépuscule
-##       (dans l'histoire, il apparaît à la fin du chapitre 5 ; ici il est visible pour les essais).
+##   f · l'Escalier du Crépuscule : un escalier monumental de marbre, aux marches ourlées de lumière,
+##       qui monte vers les Jardins du Crépuscule (dans l'histoire, il apparaît à la fin du chapitre 5 ;
+##       ici il est visible pour les essais).
 ## Plus les routes depuis la place et la rivière.
 ##
 ## Les passages restent toujours chargés : ils sont légers, et c'est pendant qu'on les traverse
 ## que la région suivante se charge en arrière-plan (voir GestionZones).
 
 const LARGEUR_PONT := 7.0
-const MARCHES := 128                      # 32 m de dénivelé, 25 cm par marche
-const LARGEUR_ESCALIER := 6.0
+const VOLEES := 8                         # 32 m de dénivelé : 8 volées de 4 m
+const MARCHES_PAR_VOLEE := 16             # 25 cm de hauteur par marche
+const GIRON := 0.5                        # profondeur d'une marche
+const DEPART := 6.0                       # palier de départ, avant la première volée
+const ARRIVEE := 6.0                      # palier d'arrivée, sur le plateau des Jardins
+const LARGEUR_ESCALIER := 7.0
 
 var escalier_visible := true
 
 
 func construire() -> void:
 	_preparer(77)
-	if etape >= 2:
-		_m["marche"] = _lumineux(Color("fff4dd"), Color("ffcf80"), 0.9)
-	else:
-		_m["marche"] = _mat("lumiere")
 	_routes()
 	_riviere()
 	_pont_des_arches()
@@ -156,60 +157,181 @@ func _pont_des_arches() -> void:
 
 # ---------------------------------------------------------------- f · l'Escalier du Crépuscule
 
+## Un escalier monumental de marbre, du même style que le Pont des Arches : 8 volées de 16 marches
+## posées sur de grosses piles, séparées par des paliers portés par des arches (jusqu'au fond de la
+## gorge quand il passe au-dessus de la rivière). La magie du Crépuscule reste dans les détails :
+## nez de marche lumineux, anneaux de lumière qu'on traverse sur les paliers, poussière dorée.
+## Deux paliers servent de belvédère (bancs, fleurs) avec la vue sur la Cité.
 func _escalier_du_crepuscule() -> void:
+	_m["etendard"] = _pierre(Color("6b3c9e"), 0.9, 0.3, 1.0) if etape >= 2 else _gris
 	var b2 := Relief.ESCALIER_BAS
 	var h2 := Relief.ESCALIER_HAUT
 	var bas := Vector3(b2.x, 0.0, b2.y)
 	var haut := Vector3(h2.x, Relief.JARDINS_Y, h2.y)
 	var plat := Vector3(haut.x - bas.x, 0, haut.z - bas.z)
 	var dir := plat.normalized()
-	var giron := plat.length() / MARCHES
-	var contremarche := Relief.JARDINS_Y / MARCHES
-	var base := Basis.looking_at(dir, Vector3.UP)
+	var L := plat.length()
+	var base := Basis.looking_at(dir, Vector3.UP)    # -Z = vers le haut de l'escalier
 	var droite := base.x
+	var W := LARGEUR_ESCALIER
 
-	# Les marches de lumière, qui flottent au-dessus de la rivière.
-	for i in MARCHES:
-		var p := bas + dir * giron * (i + 0.5) + Vector3(0, contremarche * (i + 1) - 0.12, 0)
-		_bloc(Vector3(LARGEUR_ESCALIER, 0.24, giron + 0.05), p, "marche", false, base)
-		_bloc(Vector3(LARGEUR_ESCALIER, 0.05, 0.08), p + Vector3(0, 0.13, 0) + dir * (giron * 0.5 - 0.06), "lumiere", false, base)
+	# Découpage le long de l'axe : départ, puis (volée, palier) × 7, volée, arrivée.
+	var volee := MARCHES_PAR_VOLEE * GIRON
+	var palier := (L - DEPART - ARRIVEE - VOLEES * volee) / (VOLEES - 1)
+	var montee := Relief.JARDINS_Y / VOLEES
+	var contremarche := montee / MARCHES_PAR_VOLEE
+	var s := DEPART
+	var y := 0.0
+	# Palier de départ, au niveau de la route.
+	_tablier(bas, dir, 0.0, DEPART, 0.0, base)
+	for v in VOLEES:
+		_volee(bas, dir, s, y, contremarche, base, droite)
+		s += volee
+		y += montee
+		var longueur := palier if v < VOLEES - 1 else ARRIVEE
+		_tablier(bas, dir, s, longueur, y, base)
+		if v < VOLEES - 1:
+			_arche_sous_palier(bas, dir, s, longueur, y, base)
+			_decor_palier(bas, dir, s, longueur, y, base, droite, v)
+		s += longueur
 
-	# Rampes de lumière, par tronçons qui suivent la pente.
-	var pente := (haut - bas)
-	var base_pente := Basis.looking_at(pente.normalized(), Vector3.UP)
-	var troncons := 16
-	for t in troncons:
-		var a := bas + pente * (float(t) / troncons)
-		var b := bas + pente * (float(t + 1) / troncons)
-		for s: float in [-1.0, 1.0]:
-			var decale := droite * s * (LARGEUR_ESCALIER * 0.5 - 0.1) + Vector3(0, 1.0, 0)
-			_bloc(Vector3(0.12, 0.12, a.distance_to(b) + 0.05), (a + b) * 0.5 + decale, "lumiere", false, base_pente)
-			_colonne(0.06, 1.0, a + decale - Vector3(0, 0.5, 0), "lumiere")
-
-	# Anneaux de lumière qu'on traverse en montant.
-	for k: int in [24, 56, 88, 120]:
-		var c := bas + dir * giron * k + Vector3(0, contremarche * k + 2.0, 0)
-		_tore(4.2, 4.5, c, "lumiere", base * Basis(Vector3.RIGHT, PI * 0.5))
-		_lumiere(c, Color("ffcf80"), 1.2, 12.0)
-
-	# Collision : une rampe lisse sous les marches, et des garde-corps invisibles.
-	var longueur := pente.length()
-	var milieu := (bas + haut) * 0.5
-	_boite_solide(Vector3(LARGEUR_ESCALIER, 0.4, longueur + 1.0), Transform3D(base_pente, milieu - base_pente.y * 0.2))
-	for s: float in [-1.0, 1.0]:
-		_boite_solide(Vector3(0.3, 1.4, longueur), Transform3D(base_pente, milieu + droite * s * (LARGEUR_ESCALIER * 0.5) + Vector3(0, 0.7, 0)))
-
-	# Paliers en bas et en haut.
-	_objet(_cylindre(6.0, 6.2, 0.4, 32), "paves", Transform3D(Basis(), bas - Vector3(0, 0.15, 0)))
-	_bloc(Vector3(12, 1.2, 10), haut - Vector3(0, 0.6, 0) + dir * 4.0, "ruine")
-	for s: float in [-1.0, 1.0]:
-		var pied := bas - dir * 3.0 + droite * s * 4.2
+	# Pied de l'escalier : dalle ronde pavée, deux colonnes coiffées d'or lumineux, le nom.
+	_objet(_cylindre(6.5, 6.7, 0.4, 32), "paves", Transform3D(Basis(), bas - Vector3(0, 0.15, 0)))
+	for c: float in [-1.0, 1.0]:
+		var pied := bas - dir * 2.0 + droite * c * (W * 0.5 + 1.2)
 		_colonne(0.9, 5.0, pied + Vector3(0, 2.5, 0), "marbre", true)
-		_boule(Vector3.ONE * 1.0, pied + Vector3(0, 5.5, 0), "or_lumineux")
-	_etiquette("Escalier du Crépuscule", bas + Vector3(0, 7.0, 0) - dir * 3.0, 72)
+		_bloc(Vector3(1.3, 0.4, 1.3), pied + Vector3(0, 0.2, 0), "pierre", false)
+		_bloc(Vector3(1.2, 0.3, 1.2), pied + Vector3(0, 5.1, 0), "or", false)
+		_boule(Vector3.ONE * 1.0, pied + Vector3(0, 5.75, 0), "or_lumineux")
+		_massif(bas - dir * 4.5 + droite * c * (W * 0.5 + 2.6))
+	_lumiere(bas + Vector3(0, 4.0, 0) - dir * 2.0, Color("ffcf80"), 1.3, 12.0)
+	_etiquette("Escalier du Crépuscule", bas + Vector3(0, 7.4, 0) - dir * 2.0, 72)
+
+	# Arrivée : seuil de pierre claire qui rejoint le belvédère des Jardins.
+	_bloc(Vector3(W + 4.0, 1.2, 10), haut - Vector3(0, 0.6, 0) + dir * 4.0, "ruine")
 
 	if etape >= 3:
 		var poussiere := _quad_maillage(0.12, _mat_halo(Color(2.0, 1.5, 0.7)))
-		for k in 4:
-			var c := bas.lerp(haut, (k + 0.5) / 4.0) + Vector3(0, 2.0, 0)
-			_particules(60, 8.0, c, Vector3(14, 3, 14), poussiere, Vector3(0, 0.15, 0), 0.3)
+		for k in 5:
+			var c := bas.lerp(haut, (k + 0.5) / 5.0) + Vector3(0, 2.5, 0)
+			_particules(50, 8.0, c, Vector3(12, 3, 12), poussiere, Vector3(0, 0.15, 0), 0.3)
+
+
+## Point de l'axe de l'escalier à la distance `s` du pied, à la hauteur `y`.
+func _axe(bas: Vector3, dir: Vector3, s: float, y: float) -> Vector3:
+	return bas + dir * s + Vector3(0, y, 0)
+
+
+## Sol le plus bas sous un tronçon de l'escalier (pour faire descendre piles et arches jusqu'au terrain).
+func _sol_min(bas: Vector3, dir: Vector3, s: float, longueur: float, largeur: float) -> float:
+	var droite := dir.cross(Vector3.UP).normalized()
+	var mini := INF
+	for i in 6:
+		for c: float in [-0.5, 0.0, 0.5]:
+			var p := _axe(bas, dir, s + longueur * i / 5.0, 0.0) + droite * c * largeur
+			mini = minf(mini, Relief.hauteur(p.x, p.z))
+	return mini
+
+
+## Une volée de marches posée sur sa pile, avec rampes sur balustres et collision en pente douce.
+func _volee(bas: Vector3, dir: Vector3, s: float, y: float, contremarche: float, base: Basis, droite: Vector3) -> void:
+	var W := LARGEUR_ESCALIER
+	var volee := MARCHES_PAR_VOLEE * GIRON
+	var montee := contremarche * MARCHES_PAR_VOLEE
+	# La pile sous la volée, jusqu'au sol (un peu enterrée), avec une plinthe et un bandeau.
+	var sol := _sol_min(bas, dir, s, volee, W + 1.6) - 1.0
+	var h := y - 0.3 - sol
+	if h > 0.2:
+		var c := _axe(bas, dir, s + volee * 0.5, sol + h * 0.5)
+		_bloc(Vector3(W + 1.6, h, volee + 0.4), c, "marbre", true, base)
+		_bloc(Vector3(W + 2.0, minf(h, 1.6), volee + 0.8), _axe(bas, dir, s + volee * 0.5, sol + minf(h, 1.6) * 0.5), "pierre", false, base)
+		if h > 6.0:
+			# Étendards violets sur les deux flancs des hautes piles.
+			for cote: float in [-1.0, 1.0]:
+				var p := _axe(bas, dir, s + volee * 0.5, y - 3.4) + droite * cote * (W * 0.5 + 0.85)
+				_bloc(Vector3(0.08, 5.0, 2.2), p, "etendard", false, base)
+				_bloc(Vector3(0.16, 0.2, 2.6), p + Vector3(0, 2.6, 0), "or", false, base)
+				_boule(Vector3(0.4, 0.4, 0.4), p + Vector3(0, -2.75, 0), "or", base)
+	# Les marches : chaque bloc descend jusqu'au dessus de la pile ; nez de marche lumineux.
+	for k in MARCHES_PAR_VOLEE:
+		var haut_marche := y + contremarche * (k + 1)
+		var epaisseur := haut_marche - (y - 0.3)
+		var c := _axe(bas, dir, s + GIRON * (k + 0.5), haut_marche - epaisseur * 0.5)
+		_bloc(Vector3(W, epaisseur, GIRON + 0.02), c, "marbre", false, base)
+		_bloc(Vector3(W - 0.9, 0.04, 0.07), _axe(bas, dir, s + GIRON * k + 0.05, haut_marche + 0.01), "lumiere", false, base)
+	# Rampes : socle en pente et balustrade, de chaque côté.
+	var a := _axe(bas, dir, s, y)
+	var b := _axe(bas, dir, s + volee, y + montee)
+	for cote: float in [-1.0, 1.0]:
+		var d := droite * cote * (W * 0.5 - 0.25)
+		_balustrade(a + d, b + d)
+	# Collision : une rampe lisse (le personnage glisse dessus sans buter sur chaque marche).
+	var pente := (b - a)
+	var base_pente := Basis.looking_at(pente.normalized(), Vector3.UP)
+	_boite_solide(Vector3(W, 0.4, pente.length() + 0.3), Transform3D(base_pente, (a + b) * 0.5 - base_pente.y * 0.2))
+
+
+## Dalle d'un palier (ou du départ / de l'arrivée), pavée, bordée de marbre.
+func _tablier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: float, base: Basis) -> void:
+	if longueur <= 0.0:
+		return
+	var W := LARGEUR_ESCALIER
+	var c := _axe(bas, dir, s + longueur * 0.5, y)
+	_bloc(Vector3(W, 0.6, longueur + 0.02), c - Vector3(0, 0.3, 0), "paves", true, base)
+	for cote: float in [-1.0, 1.0]:
+		_bloc(Vector3(0.5, 0.5, longueur), c + base.x * cote * (W * 0.5 + 0.1) - Vector3(0, 0.65, 0), "marbre", false, base)
+
+
+## Arche sous un palier, du sol jusqu'au tablier (au-dessus de la rivière, elle plonge dans la gorge).
+func _arche_sous_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: float, base: Basis) -> void:
+	var W := LARGEUR_ESCALIER
+	var sol := _sol_min(bas, dir, s, longueur, W) - 1.0
+	var h := y - 0.6 - sol
+	if h < 0.3:
+		return
+	var milieu := _axe(bas, dir, s + longueur * 0.5, 0.0)
+	var base_arche := base * _ry(PI * 0.5)    # X local de l'arcade = le long de l'escalier
+	var ouverture := minf(longueur - 4.0, 2.0 * (h - 2.6))
+	if ouverture < 3.0:
+		# Trop bas pour une arche : un simple mur plein.
+		_bloc(Vector3(W - 0.4, h, longueur), Vector3(milieu.x, sol + h * 0.5, milieu.z), "marbre", false, base)
+		return
+	var naissance := h - ouverture * 0.5 - 1.6
+	_lot(Formes.arcade(longueur, h, ouverture, naissance, W - 0.4), "marbre", Transform3D(base_arche, Vector3(milieu.x, sol, milieu.z)))
+	# Avant-becs de pierre sur les piles, quand l'arche descend dans la gorge.
+	if sol < Relief.RIVIERE_EAU + 2.0:
+		for k: float in [-0.5, 0.5]:
+			var p := milieu + dir * k * longueur
+			for cote: float in [-1.0, 1.0]:
+				_cone(Vector3(2.0, h * 0.5, 2.0), Vector3(p.x, sol + h * 0.25, p.z) + base.x * cote * (W * 0.5 - 0.2), "pierre", true, _ry(PI * 0.25))
+
+
+## Décor d'un palier : balustrades, lanternes, et selon le palier un anneau de lumière à traverser
+## ou un belvédère (bancs tournés vers la vue, jardinières de fleurs).
+func _decor_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: float, base: Basis, droite: Vector3, v: int) -> void:
+	var W := LARGEUR_ESCALIER
+	for cote: float in [-1.0, 1.0]:
+		var d := droite * cote * (W * 0.5 - 0.25)
+		_balustrade(_axe(bas, dir, s, y) + d, _axe(bas, dir, s + longueur, y) + d)
+	# Lanternes aux deux bouts, en quinconce ; une lumière sur deux paliers.
+	for k in 2:
+		var cote := 1.0 if (k + v) % 2 == 0 else -1.0
+		var p := _axe(bas, dir, s + (1.2 if k == 0 else longueur - 1.2), y) + droite * cote * (W * 0.5 - 0.9)
+		_lanterne(p)
+		if k == 0 and v % 2 == 0:
+			_lumiere(p + Vector3(0, 3.95, 0), Color("ffbf6a"), 1.3, 11.0)
+	var milieu := _axe(bas, dir, s + longueur * 0.5, y)
+	if v == 1 or v == 4:
+		# Belvédère : deux bancs tournés vers la vue (vers la balustrade), et des jardinières.
+		for cote: float in [-1.0, 1.0]:
+			var pied := milieu + droite * cote * (W * 0.5 - 0.95)
+			_banc(pied, Basis.looking_at(droite * cote, Vector3.UP) * _ry(PI))
+			for k: float in [-1.0, 1.0]:
+				_bloc(Vector3(0.9, 0.5, 1.6), pied + dir * k * 3.2 + Vector3(0, 0.25, 0), "pierre", true, base)
+				_massif(pied + dir * k * 3.2 + Vector3(0, 0.2, 0))
+	else:
+		# Anneau de lumière qu'on traverse en montant.
+		var c := milieu + Vector3(0, 3.4, 0)
+		_tore(3.4, 3.7, c, "lumiere", base * Basis(Vector3.RIGHT, PI * 0.5))
+		if v % 2 == 0:
+			_lumiere(c, Color("ffcf80"), 1.0, 10.0)

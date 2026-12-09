@@ -11,7 +11,7 @@ const SENTIER := [Vector2(-292, -10), Vector2(-330, -8), Vector2(-380, 8), Vecto
 		Vector2(-470, 14), Vector2(-515, 18), Vector2(-540, 20)]
 const SENTIER_MARE := [Vector2(-430, 2), Vector2(-448, -34), Vector2(-466, -58)]
 const ECHOS := [Vector2(-398, 30), Vector2(-452, -44), Vector2(-512, -30), Vector2(-598, 78)]
-const NB_ARBRES := 320
+const NB_ARBRES := 290
 
 var _arbres: Array[Vector3] = []    # x, z, rayon du tronc
 
@@ -26,6 +26,7 @@ func construire() -> void:
 	_sous_bois()
 	_echos()
 	_entree()
+	_faune()
 	_terminer()
 	if etape >= 3:
 		_lumiere_doree()
@@ -73,7 +74,14 @@ func _sentiers() -> void:
 				# Pierres plates en bordure.
 				if _hasard.randf() < 0.5:
 					var cote := Vector2(-d.y, d.x).normalized() * (largeur * 0.5 + 0.4) * (1.0 if _hasard.randf() < 0.5 else -1.0)
-					_boule(Vector3(0.7, 0.25, 0.5), _v(p + cote, 0.05), "roche", _ry(_hasard.randf() * TAU))
+					if kit_present():
+						_nature("galet", _v(p + cote, 0.0), 0.0, _hasard.randf() * TAU, 50.0, Color.WHITE, _hasard.randf_range(1.5, 2.5), false)
+					else:
+						_boule(Vector3(0.7, 0.25, 0.5), _v(p + cote, 0.05), "roche", _ry(_hasard.randf() * TAU))
+				# Herbes hautes en bordure du sentier.
+				if kit_present() and _hasard.randf() < 0.7:
+					var cote2 := Vector2(-d.y, d.x).normalized() * (largeur * 0.5 + _hasard.randf_range(0.6, 1.6)) * (1.0 if _hasard.randf() < 0.5 else -1.0)
+					_nature("herbe_haute" if _hasard.randf() < 0.5 else "herbe_fine_1", _v(p + cote2, -0.05), 0.0, _hasard.randf() * TAU, 50.0, Color.WHITE, _hasard.randf_range(0.6, 1.0), false)
 
 
 # ---------------------------------------------------------------- le Chêne Ancien
@@ -152,7 +160,15 @@ func _mare() -> void:
 	for i in 14:
 		var a := _hasard.randf() * TAU
 		var p := c + Vector2(cos(a), sin(a)) * (Relief.MARE_RAYON + 2.0)
-		_boule(Vector3(1.4, 0.7, 1.1), _v(p, 0.1), "roche", _ry(a))
+		if kit_present():
+			_nature(KIT_ROCHERS[i % 3], _v(p, -0.3), _hasard.randf_range(0.6, 1.2), a)
+		else:
+			_boule(Vector3(1.4, 0.7, 1.1), _v(p, 0.1), "roche", _ry(a))
+	if kit_present():
+		for i in 24:
+			var a := _hasard.randf() * TAU
+			var p := c + Vector2(cos(a), sin(a)) * (Relief.MARE_RAYON + _hasard.randf_range(2.5, 6.0))
+			_nature("fleurs_1" if i % 2 else "trefle_2", _v(p, -0.05), 0.0, _hasard.randf() * TAU, 60.0, Color.WHITE, _hasard.randf_range(0.6, 1.0), false)
 	_lumiere(Vector3(c.x, niveau + 1.5, c.y), Color("8fd4ff"), 0.7, 12.0)
 
 
@@ -170,7 +186,10 @@ func _ruisseau() -> void:
 			_bande_eau(Vector3(pa.x, ya, pa.y), Vector3(pb.x, yb, pb.y), 3.8)
 			if _hasard.randf() < 0.6:
 				var cote := Vector2(-(pb - pa).y, (pb - pa).x).normalized() * 2.4 * (1.0 if _hasard.randf() < 0.5 else -1.0)
-				_boule(Vector3(0.8, 0.4, 0.6), _v(pa + cote, 0.0), "roche", _ry(_hasard.randf() * TAU))
+				if kit_present():
+					_nature(KIT_ROCHERS[_hasard.randi() % 3], _v(pa + cote, -0.2), _hasard.randf_range(0.4, 0.8), _hasard.randf() * TAU, 80.0)
+				else:
+					_boule(Vector3(0.8, 0.4, 0.6), _v(pa + cote, 0.0), "roche", _ry(_hasard.randf() * TAU))
 	# Une passerelle de bois là où le sentier de la mare approche du ruisseau n'est pas nécessaire :
 	# le ruisseau reste à l'écart des sentiers.
 
@@ -187,7 +206,7 @@ func _foret() -> void:
 			continue
 		var libre := true
 		for a in _arbres:
-			if Vector2(a.x, a.y).distance_to(p) < 7.5:
+			if Vector2(a.x, a.y).distance_to(p) < 8.5:
 				libre = false
 				break
 		if not libre:
@@ -196,7 +215,38 @@ func _foret() -> void:
 		_grand_arbre(p, diametre)
 
 
+## Feuillage doré par le soleil (une partie des arbres), comme sur la fiche projet : couleur moyenne des feuilles.
+const TEINTE_DOREE := Color("d9b64a")
+const TEINTE_AUTOMNE := Color("cf7d3c")
+
+
 func _grand_arbre(p: Vector2, diametre: float) -> void:
+	if kit_present():
+		# Modèles du kit : de grands arbres tordus (les « géants »), des feuillus, des pins, quelques arbres morts.
+		var pied := _v(p, 0.0)
+		var tirage := _hasard.randf()
+		var teinte := Color.WHITE
+		var r := _hasard.randf()
+		if r < 0.18:
+			teinte = TEINTE_DOREE
+		elif r < 0.24:
+			teinte = TEINTE_AUTOMNE
+		if diametre > 1.6 or tirage < 0.2:
+			_arbre_kit(KIT_TORDUS, pied, _hasard.randf_range(17.0, 25.0), teinte)
+		elif tirage < 0.62:
+			_arbre_kit(KIT_ARBRES, pied, _hasard.randf_range(11.0, 16.0), teinte)
+		elif tirage < 0.95:
+			_arbre_kit(KIT_PINS, pied, _hasard.randf_range(12.0, 18.0))
+		else:
+			_arbre_kit(KIT_MORTS, pied, _hasard.randf_range(10.0, 14.0))
+		# Racines moussues et herbes au pied.
+		if _hasard.randf() < 0.5:
+			_boule(Vector3(diametre * 3.0, 0.5, diametre * 3.0), pied + Vector3(0, 0.1, 0), "mousse")
+		for k in 2:
+			var a := _hasard.randf() * TAU
+			_nature(KIT_HERBES[_hasard.randi() % KIT_HERBES.size()], pied + Vector3(cos(a), 0, sin(a)) * _hasard.randf_range(1.5, 3.0),
+					0.0, _hasard.randf() * TAU, 60.0, Color.WHITE, _hasard.randf_range(0.8, 1.3), false)
+		return
 	var pied := _v(p, -0.6)
 	var hauteur := diametre * 11.0 + _hasard.randf_range(2.0, 6.0)
 	var penche := Vector3(_hasard.randf_range(-0.8, 0.8), 0, _hasard.randf_range(-0.8, 0.8))
@@ -226,6 +276,9 @@ func _grand_arbre(p: Vector2, diametre: float) -> void:
 # ---------------------------------------------------------------- sous-bois
 
 func _sous_bois() -> void:
+	if kit_present():
+		_sous_bois_kit()
+		return
 	# Fougères : quelques frondes allongées, inclinées en étoile.
 	var faites := 0
 	while faites < 650:
@@ -278,6 +331,82 @@ func _sous_bois() -> void:
 			_boule(Vector3(0.28, 0.12, 0.28) * (0.6 + h * 2.0), q + Vector3(0, h, 0), "champignon")
 
 
+## Sous-bois avec les modèles du kit : fougères, buissons, rochers, herbes folles, champignons, fleurs.
+## Les petites plantes ne sont dessinées qu'à moins de 45-70 m (la brume dorée cache le reste).
+func _sous_bois_kit() -> void:
+	var faites := 0
+	while faites < 520:
+		var p := _point_au_hasard(Relief.FORET_RAYON)
+		if not _loin_des_lieux(p, -1.5):
+			continue
+		faites += 1
+		_nature("fougere", _v(p, -0.05), _hasard.randf_range(0.9, 1.5), _hasard.randf() * TAU, 70.0, Color.WHITE, 1.0, false)
+	faites = 0
+	while faites < 200:
+		var p := _point_au_hasard(Relief.FORET_RAYON)
+		if not _loin_des_lieux(p, -1.0):
+			continue
+		faites += 1
+		var nom := "buisson_fleuri" if faites % 5 == 0 else "buisson"
+		_nature(nom, _v(p, -0.1), _hasard.randf_range(1.2, 2.4), _hasard.randf() * TAU, 0.0)
+	faites = 0
+	while faites < 90:
+		var p := _point_au_hasard(Relief.FORET_RAYON)
+		if not _loin_des_lieux(p, -1.0):
+			continue
+		faites += 1
+		var h := _hasard.randf_range(0.8, 2.6)
+		var pied := _v(p, -0.25 * h)
+		_nature(KIT_ROCHERS[faites % 3], pied, h, _hasard.randf() * TAU)
+		_boite_solide(Vector3(h * 1.1, h, h * 1.1), Transform3D(Basis(), pied + Vector3(0, h * 0.5, 0)))
+		if _hasard.randf() < 0.5:
+			_boule(Vector3(h * 1.0, h * 0.25, h * 0.9), pied + Vector3(0, h * 0.95, 0), "mousse", _ry(_hasard.randf() * TAU))
+	# Herbes folles et trèfles partout où l'on marche.
+	faites = 0
+	while faites < 2400:
+		var p := _point_au_hasard(Relief.FORET_RAYON)
+		if not _loin_des_lieux(p, -3.0):
+			continue
+		faites += 1
+		_nature(KIT_HERBES[faites % KIT_HERBES.size()], _v(p, -0.05), 0.0, _hasard.randf() * TAU, 45.0,
+				Color.WHITE, _hasard.randf_range(0.7, 1.3), false)
+	# Troncs tombés, couverts de mousse et de champignons « étagère ».
+	for i in 16:
+		var p := _point_au_hasard(Relief.FORET_RAYON - 10.0)
+		if not _loin_des_lieux(p, 4.0):
+			continue
+		var a := _hasard.randf() * TAU
+		var l := _hasard.randf_range(6.0, 12.0)
+		var d := Vector2(cos(a), sin(a)) * l * 0.5
+		var pa := _v(p - d, 0.5)
+		var pb := _v(p + d, 0.5)
+		_segment(pa, pb, _hasard.randf_range(0.8, 1.2), "ecorce")
+		_segment(pa + Vector3(0, 0.45, 0), pb + Vector3(0, 0.45, 0), 0.5, "mousse")
+		_boite_solide(Vector3(1.0, 1.0, l), Transform3D(Basis.looking_at((pb - pa).normalized(), Vector3.UP), (pa + pb) * 0.5))
+		for k in 3:
+			var q := pa.lerp(pb, _hasard.randf_range(0.15, 0.85)) + Vector3(0, 0.2, 0)
+			_nature("champignon_etagere", q, 0.0, _hasard.randf() * TAU, 60.0, Color.WHITE, _hasard.randf_range(0.4, 0.7), false)
+	# Champignons : ronds de sorcière lumineux (la magie de la forêt) et champignons du kit.
+	for i in 110:
+		var p := _point_au_hasard(Relief.FORET_RAYON)
+		if not _loin_des_lieux(p, -2.0):
+			continue
+		for k in 3 + _hasard.randi() % 3:
+			var q := _v(p + Vector2(_hasard.randf_range(-0.6, 0.6), _hasard.randf_range(-0.6, 0.6)), 0.0)
+			var h := _hasard.randf_range(0.15, 0.4)
+			_colonne(0.06, h, q + Vector3(0, h * 0.5, 0), "parchemin")
+			_boule(Vector3(0.28, 0.12, 0.28) * (0.6 + h * 2.0), q + Vector3(0, h, 0), "champignon")
+		if i % 2 == 0:
+			_nature("champignons", _v(p + Vector2(1.2, 0.4), -0.02), 0.0, _hasard.randf() * TAU, 55.0, Color.WHITE, _hasard.randf_range(0.8, 1.4), false)
+	# Taches de fleurs dans les clairières et au bord des sentiers.
+	for i in 70:
+		var c: Vector2 = SENTIER[_hasard.randi() % SENTIER.size()] if i % 2 == 0 else _point_au_hasard(Relief.FORET_RAYON - 20.0)
+		var p := c + Vector2(_hasard.randf_range(-12, 12), _hasard.randf_range(-12, 12))
+		if not _loin_des_lieux(p, -2.0):
+			continue
+		_nature("fleurs_1" if i % 3 else "fleurs_2", _v(p, -0.05), 0.0, _hasard.randf() * TAU, 60.0, Color.WHITE, _hasard.randf_range(0.6, 1.0), false)
+
+
 # ---------------------------------------------------------------- échos et entrée
 
 ## Les 4 échos de la mission « Les voix de la brume » : des volutes de lumière au-dessus d'un cercle de pierres.
@@ -305,6 +434,63 @@ func _entree() -> void:
 		var t := (k + 0.5) / 14.0
 		_boule(Vector3.ONE * 0.16, a.lerp(b, t) - Vector3(0, sin(t * PI) * 1.4, 0), "or_lumineux")
 	_lumiere(a.lerp(b, 0.5) - Vector3(0, 1.0, 0), Color("ffcf7a"), 1.0, 10.0)
+
+
+# ---------------------------------------------------------------- habitants de la forêt
+
+const ANIMAUX := "res://modeles/animaux/"
+const HABITANTS := "res://modeles/habitants/"
+const ANIMS_CERVIDES := {"marche": ["Walk"], "repos": ["Idle", "Eating", "Idle_Headlow", "Idle_2"], "fuite": ["Gallop"], "salut": []}
+const ANIMS_RENARD := {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Idle_2_HeadLow", "Eating"], "fuite": ["Gallop"], "salut": []}
+const ANIMS_GENS := {"marche": ["Walk"], "repos": ["Idle", "Idle_Neutral", "Interact"], "fuite": ["Run"], "salut": ["Wave"]}
+
+
+## Biches et cerfs qui broutent dans les clairières (ils s'enfuient si l'on court vers eux), renards,
+## une herboriste près de la mare, un voyageur sur le sentier, un autre qui se repose au pied du Chêne.
+func _faune() -> void:
+	for troupeau: Vector2 in [Vector2(-470, 40), Vector2(-505, -40), Vector2(-620, 60), Vector2(-560, -120)]:
+		var c := _v(troupeau, 0.0)
+		for k in 3 + _hasard.randi() % 2:
+			var cerf := k == 0 and _hasard.randf() < 0.7
+			var p := c + Vector3(_hasard.randf_range(-6, 6), 0, _hasard.randf_range(-6, 6))
+			var f := _figurant(ANIMAUX + ("cerf.glb" if cerf else "biche.glb"), 1.9 if cerf else _hasard.randf_range(1.3, 1.5), Figurant.Genre.SAUVAGE, p)
+			f.centre = c
+			f.rayon = 12.0
+			f.vitesse = 0.9
+			f.vitesse_fuite = 7.5
+			f.pauses = Vector2(4, 12)
+			f.anims = ANIMS_CERVIDES
+	for i in 4:
+		var p := _v(_point_au_hasard(Relief.FORET_RAYON - 30.0), 0.0)
+		var f := _figurant(ANIMAUX + "renard.glb", _hasard.randf_range(0.5, 0.6), Figurant.Genre.SAUVAGE, p)
+		f.rayon = 25.0
+		f.vitesse = 1.4
+		f.vitesse_fuite = 6.5
+		f.pauses = Vector2(2, 6)
+		f.anims = ANIMS_RENARD
+	# L'herboriste cueille près de la mare.
+	var h := _figurant(HABITANTS + "herboriste.glb", 1.8, Figurant.Genre.HABITANT, _v(Relief.MARE + Vector2(20, 6), 0.0))
+	h.rayon = 7.0
+	h.pauses = Vector2(4, 10)
+	h.anims = ANIMS_GENS
+	# Un voyageur fait l'aller-retour entre l'orée et le Chêne Ancien.
+	var trajet: Array[Vector3] = []
+	for p: Vector2 in SENTIER:
+		trajet.append(_v(p, 0.0))
+	var v := _figurant(HABITANTS + "voyageur_sac.glb", 1.8, Figurant.Genre.HABITANT, trajet[0])
+	v.trajet = trajet
+	v.pauses = Vector2(1, 4)
+	v.anims = ANIMS_GENS
+	# Un autre se repose dans la clairière du Chêne, son chien à ses pieds.
+	var r := _figurant(HABITANTS + "voyageur_capuche.glb", 1.8, Figurant.Genre.HABITANT, _v(Relief.FORET + Vector2(17, 6), 0.0))
+	r.caches.assign(["Sword"])
+	r.rayon = 2.0
+	r.pauses = Vector2(8, 16)
+	r.point_de_regard = _v(Relief.FORET, 2.0)
+	r.anims = ANIMS_GENS
+	var chien := _figurant(ANIMAUX + "chien_husky.glb", 0.72, Figurant.Genre.CALME, _v(Relief.FORET + Vector2(18, 8), 0.0))
+	chien.maitre = r
+	chien.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2"], "fuite": ["Gallop"], "salut": []}
 
 
 # ---------------------------------------------------------------- lumière dorée (étape 3)

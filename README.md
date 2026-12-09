@@ -52,6 +52,10 @@ Le dépôt est **privé** : ne partagez pas son contenu en dehors de l'équipe.
 ## Licences des ressources
 
 - **Medieval Village MegaKit** (maisons de la Cité) — Quaternius, CC0 (domaine public). Voir `modeles/kit_village/License_Standard.txt`.
+- **Stylized Nature MegaKit**, **Animated Animal Pack**, **Farm Animals** et personnages animés
+  (arbres, herbes, rochers de `modeles/nature_kit/`, `modeles/animaux/`, `modeles/habitants/`) —
+  Quaternius, CC0, récupérés via poly.pizza. Conversion : `outils/importer_modeles_libres.gd`
+  (lancement headless, sources dans `jeu_life/telechargements/`, hors dépôt).
 - **Terrain3D** — licence MIT. Voir `addons/terrain_3d/LICENSE.txt`.
 - Modèles générés avec Meshy AI pour LIFE (cathédrale, fontaine, chat, monuments…) — leur usage dépend
   des conditions de l'offre Meshy utilisée pour les créer (à vérifier avant une diffusion publique du jeu).

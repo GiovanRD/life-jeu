@@ -29,6 +29,14 @@ const ATTENTES := ["Short_Breathe_and_Look_Around", "Long_Breathe_and_Look_Aroun
 const DECALAGE_EPAULE := 0.4   # caméra légèrement sur le côté, comme sur l'image de référence
 const CALQUE_CORPS := 2   # calque de rendu du corps, masqué en première personne
 
+# Recentrage automatique de la caméra (3e personne) : quand on avance un moment dans une direction
+# différente de celle de la caméra, elle revient doucement se placer derrière le personnage.
+const DELAI_RECENTRAGE := 1.2         # secondes de marche avant que la caméra commence à suivre
+const PAUSE_APRES_REGARD := 2.0       # la caméra ne bouge pas seule juste après qu'on l'a tournée
+const VITESSE_RECENTRAGE := 1.6       # plus c'est grand, plus elle rattrape vite
+const ANGLE_MAX_RECENTRAGE := deg_to_rad(140.0)   # pas de demi-tour automatique quand on revient vers la caméra
+const TANGAGE_REPOS := -0.3
+
 ## Direction donnée par le joystick tactile (x = droite, y = vers l'arrière), longueur de 0 à 1.
 var direction_joystick := Vector2.ZERO
 var premiere_personne := false
@@ -54,8 +62,16 @@ var _anim: AnimationPlayer
 var _temps_en_l_air := 0.0
 var _saute := false
 
+# Recentrage de la caméra. Les commandes restent « figées » dans le repère où on a commencé à marcher :
+# sinon, en tournant, la caméra changerait elle-même la direction de marche et on tournerait en rond.
+var _lacet_commandes := 0.0     # orientation de référence des commandes (rad)
+var _sans_entree := 1.0         # depuis combien de temps aucune direction n'est demandée
+var _temps_marche := 0.0        # depuis combien de temps on marche
+var _depuis_regard := 10.0      # depuis combien de temps le joueur n'a pas tourné la caméra lui-même
+
 
 func _ready() -> void:
+	add_to_group("joueur")   # les figurants (habitants, animaux) le retrouvent ainsi
 	_construire_corps()
 	_construire_camera()
 
@@ -68,8 +84,17 @@ func _physics_process(delta: float) -> void:
 	if not controle_actif:
 		entree = Vector2.ZERO
 
-	# Déplacement relatif à la caméra : « avancer » = vers où l'on regarde.
-	var direction := _pivot_lacet.global_basis * Vector3(entree.x, 0.0, entree.y)
+	# Déplacement relatif à la caméra : « avancer » = vers où l'on regarde au moment où l'on part.
+	# Tant qu'on garde le doigt (ou la touche), le repère des commandes reste le même, même si la caméra
+	# se recentre ; il se recale sur la caméra dès qu'on relâche, ou qu'on tourne la caméra soi-même.
+	_depuis_regard += delta
+	if entree.length() < 0.1:
+		_sans_entree += delta
+	else:
+		_sans_entree = 0.0
+	if _sans_entree > 0.15 or premiere_personne:
+		_lacet_commandes = _pivot_lacet.rotation.y
+	var direction := Basis(Vector3.UP, _lacet_commandes) * Vector3(entree.x, 0.0, entree.y)
 	direction.y = 0.0
 	direction = direction.normalized() * minf(entree.length(), 1.0)
 
@@ -102,6 +127,8 @@ func _physics_process(delta: float) -> void:
 	elif direction.length() > 0.1:
 		var angle := atan2(-direction.x, -direction.z)
 		_modele.rotation.y = lerp_angle(_modele.rotation.y, angle, 10.0 * delta)
+
+	_recentrer_camera(delta, direction)
 
 	# En pleine course, la caméra s'ouvre un peu : sensation de vitesse.
 	var vitesse := Vector2(velocity.x, velocity.z).length()
@@ -142,6 +169,31 @@ func tourner_camera(deplacement: Vector2, sensibilite := 0.005) -> void:
 	_pivot_lacet.rotate_y(-deplacement.x * sensibilite)
 	var limite_haut := 1.3 if premiere_personne else 0.9
 	_pivot_tangage.rotation.x = clampf(_pivot_tangage.rotation.x - deplacement.y * sensibilite, -1.3, limite_haut)
+	# Le joueur reprend la main : les commandes suivent sa caméra, et le recentrage attend un peu.
+	_lacet_commandes = _pivot_lacet.rotation.y
+	_depuis_regard = 0.0
+	_temps_marche = 0.0
+
+
+## Après un moment de marche dans une autre direction que la caméra, celle-ci revient doucement
+## derrière le personnage (et retrouve sa hauteur de repos). Seulement en 3e personne.
+func _recentrer_camera(delta: float, direction: Vector3) -> void:
+	var vitesse := Vector2(velocity.x, velocity.z).length()
+	if premiere_personne or not controle_actif or direction.length() < 0.3 or vitesse < 1.0:
+		_temps_marche = 0.0
+		return
+	_temps_marche += delta
+	if _temps_marche < DELAI_RECENTRAGE or _depuis_regard < PAUSE_APRES_REGARD:
+		return
+	var cible := atan2(-direction.x, -direction.z)
+	var ecart := absf(angle_difference(_pivot_lacet.rotation.y, cible))
+	if ecart > ANGLE_MAX_RECENTRAGE:
+		return
+	# Démarrage progressif (sur une seconde), puis rattrapage proportionnel à l'écart.
+	var montee := clampf((_temps_marche - DELAI_RECENTRAGE) / 1.0, 0.0, 1.0)
+	var k := 1.0 - exp(-VITESSE_RECENTRAGE * montee * delta)
+	_pivot_lacet.rotation.y = lerp_angle(_pivot_lacet.rotation.y, cible, k)
+	_pivot_tangage.rotation.x = lerpf(_pivot_tangage.rotation.x, TANGAGE_REPOS, k * 0.5)
 
 
 func basculer_vue() -> void:
