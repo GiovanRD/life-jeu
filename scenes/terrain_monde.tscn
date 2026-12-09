@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Terrain3DAssets" path="res://scenes/terrain_textures.res" id="1_textures"]
+[ext_resource type="Terrain3DMaterial" path="res://scenes/terrain_materiau.res" id="2_materiau"]
+
+[node name="Terrain3D" type="Terrain3D"]
+material = ExtResource("2_materiau")
+assets = ExtResource("1_textures")
+data_directory = "res://donnees_terrain"

@@ -1,0 +1,23 @@
+# Cache de Godot : recréé automatiquement à l'ouverture du projet.
+.godot/
+
+# Secrets : clés d'API, mots de passe. Ne JAMAIS les envoyer sur GitHub.
+.env
+*.env
+secrets/
+
+# Exports (version web, iPhone…) : se regénèrent depuis Godot.
+export/
+export_web/
+*.ipa
+*.apk
+*.pck
+
+# Fichiers temporaires de l'éditeur et du système.
+*.tmp
+*.translation
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

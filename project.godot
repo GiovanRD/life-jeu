@@ -1,0 +1,40 @@
+; Fichier de configuration du projet Godot.
+; Modifiable depuis l'éditeur : Projet > Paramètres du projet.
+
+config_version=5
+
+[application]
+
+config/name="LIFE"
+config/description="Jeu 3D mobile de la communauté LIFE."
+run/main_scene="res://scenes/monde_test.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=640
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg")
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.web="gl_compatibility"
+occlusion_culling/use_occlusion_culling=true
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1
