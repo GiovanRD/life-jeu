@@ -9,6 +9,7 @@ const OR := Color("e8b44c")
 
 var joueur: Joueur
 var chat: Chat
+var reseau: Reseau
 
 var controles: ControlesTactiles
 var carte: Carte
@@ -21,6 +22,11 @@ var _etiquette_ips: Label
 var _aide: Label
 var _flash: ColorRect
 var _message: Label
+var _panneau_reseau: PanelContainer
+var _champ_pseudo: LineEdit
+var _champ_adresse: LineEdit
+var _etat_reseau: Label
+var _bouton_quitter_partie: Button
 var _chat_visible := true
 var _masque := false
 var _en_photo := false
@@ -34,7 +40,7 @@ func _ready() -> void:
 
 	_etiquette_ips = _label(Vector2(16, 12), 16)
 	_aide = _label(Vector2(16, 40), 13)
-	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · M = carte · P = photo"
+	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · M = carte · P = photo · J = jouer à plusieurs"
 
 	carte = Carte.new()
 	carte.joueur = joueur
@@ -44,6 +50,8 @@ func _ready() -> void:
 	add_child(carte)
 
 	_construire_panneau_photo()
+	if reseau:
+		_construire_panneau_reseau()
 
 	_flash = ColorRect.new()
 	_flash.color = Color(1, 1, 1, 0)
@@ -62,6 +70,9 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_etiquette_ips.text = "%d i/s" % Engine.get_frames_per_second()
+	if reseau and reseau.en_ligne():
+		_etiquette_ips.text += "  ·  en ligne : %d joueur%s" % [reseau.nombre_joueurs(),
+				"s" if reseau.nombre_joueurs() > 1 else ""]
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -71,15 +82,22 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_M:
 			if carte.visible:
 				fermer_carte()
-			elif not _en_photo:
+			elif not _en_photo and not _reseau_ouvert():
 				ouvrir_carte()
+		KEY_J:
+			if _reseau_ouvert():
+				fermer_reseau()
+			elif not _en_photo and not carte.visible:
+				ouvrir_reseau()
 		KEY_P:
 			if _en_photo:
 				fermer_photo()
-			elif not carte.visible:
+			elif not carte.visible and not _reseau_ouvert():
 				ouvrir_photo()
 		KEY_ESCAPE:
-			if carte.visible:
+			if _reseau_ouvert():
+				fermer_reseau()
+			elif carte.visible:
 				fermer_carte()
 			elif _en_photo:
 				fermer_photo()
@@ -101,6 +119,8 @@ func _sur_bouton(nom: String) -> void:
 			ouvrir_carte()
 		"photo":
 			ouvrir_photo()
+		"reseau":
+			ouvrir_reseau()
 		"declencher":
 			prendre_photo()
 
@@ -118,6 +138,131 @@ func fermer_carte() -> void:
 	carte.hide()
 	controles.show()
 	joueur.controle_actif = true
+
+
+# ---------------------------------------------------------------- jouer à plusieurs
+
+func _reseau_ouvert() -> bool:
+	return _panneau_reseau != null and _panneau_reseau.visible
+
+
+func ouvrir_reseau() -> void:
+	if reseau == null:
+		return
+	controles.relacher_tout()
+	controles.hide()
+	joueur.controle_actif = false
+	_champ_pseudo.text = reseau.pseudo
+	_champ_adresse.text = reseau.derniere_adresse
+	_actualiser_reseau()
+	_panneau_reseau.show()
+
+
+func fermer_reseau() -> void:
+	_panneau_reseau.hide()
+	controles.show()
+	joueur.controle_actif = true
+
+
+func _heberger() -> void:
+	reseau.pseudo = _champ_pseudo.text
+	reseau.heberger()
+
+
+func _rejoindre() -> void:
+	reseau.pseudo = _champ_pseudo.text
+	reseau.rejoindre(_champ_adresse.text)
+
+
+func _actualiser_reseau() -> void:
+	if _etat_reseau == null:
+		return
+	var lignes := PackedStringArray([reseau.statut])
+	if reseau.est_hote() or not reseau.en_ligne():
+		var adresses := Reseau.adresses_locales()
+		if adresses.is_empty():
+			lignes.append("Ton adresse : aucun réseau trouvé")
+		else:
+			lignes.append("Ton adresse (à donner à tes amis) : " + " ou ".join(adresses))
+	if reseau.en_ligne():
+		lignes.append("Joueurs : " + ", ".join(reseau.noms_joueurs()))
+	_etat_reseau.text = "\n".join(lignes)
+	_bouton_quitter_partie.visible = reseau.en_ligne() or reseau.en_connexion()
+
+
+func _construire_panneau_reseau() -> void:
+	reseau.etat_change.connect(_actualiser_reseau)
+
+	_panneau_reseau = PanelContainer.new()
+	var fond := StyleBoxFlat.new()
+	fond.bg_color = Color(0.13, 0.06, 0.2, 0.93)
+	fond.border_color = OR
+	fond.set_border_width_all(2)
+	fond.set_corner_radius_all(18)
+	fond.set_content_margin_all(20)
+	_panneau_reseau.add_theme_stylebox_override("panel", fond)
+	_panneau_reseau.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_panneau_reseau.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_panneau_reseau.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_panneau_reseau.custom_minimum_size = Vector2(560, 0)
+	_panneau_reseau.hide()
+	add_child(_panneau_reseau)
+
+	var colonne := VBoxContainer.new()
+	colonne.add_theme_constant_override("separation", 10)
+	_panneau_reseau.add_child(colonne)
+
+	var titre := _texte("Jouer à plusieurs", 24)
+	titre.add_theme_color_override("font_color", OR)
+	colonne.add_child(titre)
+
+	var ligne_nom := HBoxContainer.new()
+	ligne_nom.add_theme_constant_override("separation", 8)
+	ligne_nom.add_child(_texte("Ton nom :", 17))
+	_champ_pseudo = _champ("Voyageur")
+	_champ_pseudo.max_length = Reseau.LONGUEUR_PSEUDO
+	ligne_nom.add_child(_champ_pseudo)
+	colonne.add_child(ligne_nom)
+
+	colonne.add_child(_bouton("Héberger une partie", _heberger, Color("5b2d8a")))
+
+	colonne.add_child(_texte("… ou rejoindre un ami (son adresse) :", 17))
+	var ligne_adresse := HBoxContainer.new()
+	ligne_adresse.add_theme_constant_override("separation", 8)
+	_champ_adresse = _champ("192.168.1.20")
+	_champ_adresse.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	ligne_adresse.add_child(_champ_adresse)
+	ligne_adresse.add_child(_bouton("Rejoindre", _rejoindre, Color("a2457a")))
+	colonne.add_child(ligne_adresse)
+
+	_etat_reseau = _texte("", 15)
+	_etat_reseau.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_etat_reseau.custom_minimum_size = Vector2(520, 0)
+	colonne.add_child(_etat_reseau)
+
+	var ligne_bas := HBoxContainer.new()
+	ligne_bas.add_theme_constant_override("separation", 8)
+	_bouton_quitter_partie = _bouton("Quitter la partie", reseau.quitter, Color("7a2f3f"))
+	ligne_bas.add_child(_bouton_quitter_partie)
+	ligne_bas.add_child(_bouton("Fermer", fermer_reseau, Color("4a4a5a")))
+	colonne.add_child(ligne_bas)
+
+
+func _texte(contenu: String, taille: int) -> Label:
+	var l := Label.new()
+	l.text = contenu
+	l.add_theme_font_size_override("font_size", taille)
+	l.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	return l
+
+
+func _champ(exemple: String) -> LineEdit:
+	var c := LineEdit.new()
+	c.placeholder_text = exemple
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.custom_minimum_size = Vector2(0, 46)
+	c.add_theme_font_size_override("font_size", 18)
+	return c
 
 
 # ---------------------------------------------------------------- mode photo

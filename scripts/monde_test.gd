@@ -12,6 +12,7 @@ var _joueur: Joueur
 var _env: Environment
 var _place: GrandePlace
 var _chat: Chat
+var _reseau: Reseau
 
 
 func _ready() -> void:
@@ -36,6 +37,11 @@ func _ready() -> void:
 	if id != -1 and id + 1 < arguments.size():
 		var xz := arguments[id + 1].split_floats(",")
 		_joueur.position = Vector3(xz[0], Relief.hauteur(xz[0], xz[1]) + 1.5, xz[1])
+	# Le jeu à plusieurs (voir reseau.gd) : prêt dès le départ, la partie s'ouvre depuis le bouton « Amis ».
+	_reseau = Reseau.new()
+	_reseau.name = "Reseau"
+	_reseau.joueur = _joueur
+	add_child(_reseau)
 	_terrain.collision_target = _joueur
 	_terrain.clipmap_target = _joueur
 	_creer_place()
@@ -55,11 +61,23 @@ func _ready() -> void:
 	add_child(_chat)
 	_creer_interface()
 
+	# Jeu à plusieurs lancé directement : « -- --heberger » ou « -- --rejoindre 192.168.1.20 », « --pseudo Nom ».
+	var ip := arguments.find("--pseudo")
+	if ip != -1 and ip + 1 < arguments.size():
+		_reseau.pseudo = arguments[ip + 1]
+	if arguments.has("--heberger"):
+		_reseau.heberger()
+	var ir := arguments.find("--rejoindre")
+	if ir != -1 and ir + 1 < arguments.size():
+		_reseau.rejoindre(arguments[ir + 1])
+
 	# Outil de vérification : « -- --capture chemin.png » prend une capture puis quitte.
 	var i := arguments.find("--capture")
 	if i != -1 and i + 1 < arguments.size():
 		if arguments.has("--premiere-personne"):
 			_joueur.basculer_vue()
+		if arguments.has("--panneau-amis"):
+			(get_node("Interface") as Interface).ouvrir_reseau()
 		# « --vue x,y,z,cx,cy,cz » : caméra fixe placée en (x,y,z) qui regarde (cx,cy,cz), interface masquée.
 		var iv := arguments.find("--vue")
 		if iv != -1 and iv + 1 < arguments.size():
@@ -78,7 +96,9 @@ func _ready() -> void:
 		var depart := _joueur.global_position
 		if arguments.has("--avancer"):
 			Input.action_press("avancer")
-		await get_tree().create_timer(4.0).timeout
+		var idl := arguments.find("--delai")   # secondes avant la capture (4 par défaut)
+		var delai := arguments[idl + 1].to_float() if idl != -1 and idl + 1 < arguments.size() else 4.0
+		await get_tree().create_timer(delai).timeout
 		print("Joueur : départ ", depart.snappedf(0.1), " -> arrivée ", _joueur.global_position.snappedf(0.1),
 				" | au sol : ", _joueur.is_on_floor())
 		get_viewport().get_texture().get_image().save_png(arguments[i + 1])
@@ -307,6 +327,7 @@ func _creer_interface() -> void:
 	interface.name = "Interface"
 	interface.joueur = _joueur
 	interface.chat = _chat
+	interface.reseau = _reseau
 	add_child(interface)
 
 

@@ -148,6 +148,13 @@ func orientation_corps() -> float:
 	return _modele.rotation.y
 
 
+## Animation en cours, pour l'envoyer aux autres joueurs : [nom, position dans le clip, cadence].
+func etat_animation() -> Array:
+	if _anim.current_animation == "":
+		return [&"", 0.0, 1.0]
+	return [StringName(_anim.current_animation), _anim.current_animation_position, _anim.speed_scale]
+
+
 func tourner_corps(angle: float) -> void:
 	_modele.rotation.y = angle
 

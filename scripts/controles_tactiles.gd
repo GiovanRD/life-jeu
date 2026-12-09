@@ -62,6 +62,7 @@ func _placer_boutons() -> void:
 			"vue": {"centre": Vector2(t.x - 220, t.y - 70), "rayon": 36.0, "texte": "Vue"},
 			"carte": {"centre": Vector2(t.x - 62, 62), "rayon": 36.0, "texte": "Carte"},
 			"photo": {"centre": Vector2(t.x - 150, 62), "rayon": 36.0, "texte": "Photo"},
+			"reseau": {"centre": Vector2(t.x - 238, 62), "rayon": 36.0, "texte": "Amis"},
 		}
 	_centre_joystick = _centre_joystick_repos()
 	_position_manette = _centre_joystick
