@@ -14,6 +14,7 @@ const NB_FLEURS := 40
 var _palais: Vector3          # centre du palais (au sol)
 var _repere: Basis            # -Z local = vers le fond du palais, +Z = vers l'escalier
 var _arrivee: Vector3
+var _chemin_lucioles: Vector2  # bout du chemin qui part de l'arrivée du Pont des Lucioles
 
 
 func construire() -> void:
@@ -26,8 +27,10 @@ func construire() -> void:
 	var vers_escalier := Vector3(haut.x - p.x, 0, haut.y - p.y).normalized()
 	_repere = Basis.looking_at(-vers_escalier, Vector3.UP)
 
+	_chemin_lucioles = Relief.LUCIOLES_HAUT + (j - Relief.LUCIOLES_HAUT).normalized() * 70.0
 	_belvedere_d_arrivee()
 	_allee_et_canal()
+	_chemin_du_pont()
 	_palais_en_ruine()
 	_fleurs_geantes()
 	_parterres()
@@ -77,6 +80,26 @@ func _belvedere_d_arrivee() -> void:
 			continue      # ouverture : c'est par là qu'arrive l'escalier
 		_balustrade(pa, pb, "ruine")
 	_lumiere(c + Vector3(0, 3, 0), Color("ffb070"), 1.2, 14.0)
+
+
+# ---------------------------------------------------------------- chemin du Pont des Lucioles
+
+## Un chemin de dalles disjointes, de l'arrivée du Pont des Lucioles vers le cœur des jardins.
+func _chemin_du_pont() -> void:
+	var a := Relief.LUCIOLES_HAUT
+	var b := _chemin_lucioles
+	var d := b - a
+	var base := Basis.looking_at(Vector3(d.x, 0, d.y).normalized(), Vector3.UP)
+	var n := int(d.length() / 1.6)
+	for k in n:
+		var p := a + d * ((k + 0.5) / n) + Vector2(_hasard.randf_range(-0.6, 0.6), 0).rotated(d.angle())
+		for s: float in [-1.0, 1.0]:
+			var q := p + Vector2(0, s * 0.85).rotated(d.angle()) + Vector2(_hasard.randf_range(-0.2, 0.2), 0)
+			_bloc(Vector3(1.4, 0.2, 1.3), _v(q, 0.02), "ruine", false, base * _ry(_hasard.randf_range(-0.2, 0.2)))
+	for k in 4:
+		var p := a + d * ((k + 0.5) / 4.0) + Vector2(0, 3.2 * (1.0 if k % 2 == 0 else -1.0)).rotated(d.angle())
+		_bloc(Vector3(0.7, 2.0, 0.7), _v(p, 1.0), "ruine")
+		_boule(Vector3.ONE * 0.5, _v(p, 2.3), "or_lumineux")
 
 
 # ---------------------------------------------------------------- allée et canal
@@ -227,8 +250,8 @@ func _fleurs_geantes() -> void:
 	while placees.size() < NB_FLEURS + 5 and essais < 1500:
 		essais += 1
 		var a := _hasard.randf() * TAU
-		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * sqrt(_hasard.randf()) * (Relief.JARDINS_RAYON - 8.0)
-		if _xz(_palais).distance_to(p) < 34.0 or p.distance_to(_xz(_arrivee)) < 14.0:
+		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * sqrt(_hasard.randf()) * (Relief.JARDINS_RAYON + 20.0)
+		if _xz(_palais).distance_to(p) < 34.0 or p.distance_to(_xz(_arrivee)) < 14.0 or not _plantable(p, 2.0):
 			continue
 		if Relief._distance_segment(p, _xz(_arrivee), _xz(_l(0, 0, 26))) < 9.0:
 			continue
@@ -325,7 +348,10 @@ const ORANGE := Color("f0a062")
 
 ## Vrai si on peut planter en p : ni sur le palais, ni sur l'allée, le bassin ou l'arrivée de l'escalier.
 func _plantable(p: Vector2, marge := 0.0) -> bool:
-	if p.distance_to(Relief.JARDINS) > Relief.JARDINS_RAYON - 6.0:
+	if not Relief.sur_ile(p.x, p.y, 6.0):
+		return false
+	# L'arrivée du Pont des Lucioles et son chemin.
+	if Relief._distance_segment(p, Relief.LUCIOLES_HAUT, _chemin_lucioles) < 6.0 + marge:
 		return false
 	if p.distance_to(_xz(_palais)) < 31.0 + marge or p.distance_to(_xz(_arrivee)) < 13.0 + marge:
 		return false
@@ -357,7 +383,7 @@ func _vegetation_kit() -> void:
 	while places.size() < 34 and essais < 2000:
 		essais += 1
 		var a := _hasard.randf() * TAU
-		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * _hasard.randf_range(60.0, Relief.JARDINS_RAYON - 8.0)
+		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * _hasard.randf_range(60.0, Relief.JARDINS_RAYON + 28.0)
 		if not _plantable(p, 6.0):
 			continue
 		var libre := true
@@ -379,7 +405,7 @@ func _vegetation_kit() -> void:
 	for k in 9:
 		var a := PI * 0.15 + PI * 0.7 * k / 8.0
 		var p := _xz(_l(cos(a) * 40.0, 0, -sin(a) * 40.0))
-		if p.distance_to(Relief.JARDINS) > Relief.JARDINS_RAYON - 6.0:
+		if not _plantable(p, 2.0):
 			continue
 		_arbre_kit(KIT_MORTS, _v(p, 0.0), _hasard.randf_range(9.0, 14.0))
 	for k in 16:
@@ -408,7 +434,7 @@ func _vegetation_kit() -> void:
 	var faites := 0
 	while faites < 1800:
 		var a := _hasard.randf() * TAU
-		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * sqrt(_hasard.randf()) * (Relief.JARDINS_RAYON - 4.0)
+		var p := Relief.JARDINS + Vector2(cos(a), sin(a)) * sqrt(_hasard.randf()) * (Relief.JARDINS_RAYON + 32.0)
 		if not _plantable(p, -3.0):
 			continue
 		faites += 1
@@ -428,10 +454,11 @@ const ANIMS_GENS := {"marche": ["Walk"], "repos": ["Idle", "Idle_Neutral", "Inte
 func _faune() -> void:
 	for i in 2:
 		var p := _l(_hasard.randf_range(-40, 40), 0, _hasard.randf_range(60, 90))
-		var f := _figurant(ANIMAUX + "cheval_blanc.glb", 1.9, Figurant.Genre.CALME, p)
+		var f := _figurant(ANIMAUX + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, p)
 		f.rayon = 18.0
 		f.pauses = Vector2(6, 14)
 		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
+		f.montable = true
 	for i in 3:
 		var a := TAU * i / 3.0 + 0.4
 		var p := _v(Relief.JARDINS + Vector2(cos(a), sin(a)) * 95.0, 0.0)

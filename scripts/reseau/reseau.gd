@@ -137,18 +137,20 @@ func _physics_process(delta: float) -> void:
 		return
 	_attente_envoi = 0.0
 	var anim := joueur.etat_animation()
-	_etat.rpc(joueur.global_position, joueur.orientation_corps(), anim[0], anim[1], anim[2])
+	var pose := joueur.pose if joueur.pose != "__retour" else ""
+	_etat.rpc(joueur.global_position, joueur.orientation_corps(), anim[0], anim[1], anim[2], pose, joueur.etat_monture())
 
 
 # ---------------------------------------------------------------- messages reçus
 
-## Position et animation d'un autre joueur (envoyé en continu, sans garantie : seul le plus récent compte).
+## Position, animation, pose et cheval d'un autre joueur (envoyé en continu, sans garantie :
+## seul le plus récent compte).
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _etat(p: Vector3, lacet: float, anim: StringName, temps: float, cadence: float) -> void:
+func _etat(p: Vector3, lacet: float, anim: StringName, temps: float, cadence: float, pose: String, monture: Array) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not p.is_finite():
 		return
-	_distant(id).recevoir(p, lacet, anim, temps, cadence)
+	_distant(id).recevoir(p, lacet, anim, temps, cadence, pose.left(24), monture)
 
 
 ## Son nom, envoyé une fois à chaque nouvel arrivant.

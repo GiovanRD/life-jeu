@@ -40,7 +40,7 @@ func _ready() -> void:
 
 	_etiquette_ips = _label(Vector2(16, 12), 16)
 	_aide = _label(Vector2(16, 40), 13)
-	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · M = carte · P = photo · J = jouer à plusieurs"
+	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · E = monter/descendre de cheval · M = carte · P = photo · J = jouer à plusieurs"
 
 	carte = Carte.new()
 	carte.joueur = joueur
@@ -70,6 +70,13 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_etiquette_ips.text = "%d i/s" % Engine.get_frames_per_second()
+	# Bouton « Monter » à côté d'un cheval, « Descendre » en selle.
+	if not joueur.cheval.is_empty():
+		controles.texte_action = "Descendre"
+	elif joueur.controle_actif and joueur.cheval_proche():
+		controles.texte_action = "Monter"
+	else:
+		controles.texte_action = ""
 	if reseau and reseau.en_ligne():
 		_etiquette_ips.text += "  ·  en ligne : %d joueur%s" % [reseau.nombre_joueurs(),
 				"s" if reseau.nombre_joueurs() > 1 else ""]

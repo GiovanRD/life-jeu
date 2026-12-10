@@ -13,6 +13,7 @@ const TOUCHES := {
 	"sauter": [KEY_SPACE],
 	"courir": [KEY_SHIFT],
 	"changer_vue": [KEY_V],
+	"interagir": [KEY_E],     # monter à cheval, en descendre
 }
 
 

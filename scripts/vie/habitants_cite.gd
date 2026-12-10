@@ -157,10 +157,27 @@ func _animaux_de_la_cite() -> void:
 	var cocher := _habitant(charrette + Vector3(-1.0, SOL, 2.4), [], 2.0, Vector2(5, 12))
 	cocher.anims["repos"] = ["Idle", "Interact"]
 	# Le cheval blanc du Grand Hall.
-	var cheval := _f(A + "cheval_blanc.glb", 1.85, Figurant.Genre.CALME, Vector3(10, SOL, 74))
+	var cheval := _f(A + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, Vector3(10, SOL, 74))
 	cheval.rayon = 2.0
 	cheval.pauses = Vector2(8, 16)
 	cheval.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating"], "fuite": ["Gallop"], "salut": []}
+	cheval.montable = true
+	# Le relais des chevaux, devant la Porte de l'Ouest : une barre d'attache, un abreuvoir et deux
+	# chevaux sellés (un bai, un gris) pour galoper jusqu'au Pont des Arches.
+	var relais := Vector3(-139, 0, 14)
+	for k in 3:
+		_colonne(0.22, 1.3, relais + Vector3(0, 0.65, -3.0 + k * 3.0), "bois", true)
+	_bloc(Vector3(0.14, 0.14, 6.4), relais + Vector3(0, 1.2, 0), "bois", false)
+	_bloc(Vector3(1.0, 0.7, 2.4), relais + Vector3(-1.6, 0.35, 4.6), "bois")
+	_bloc(Vector3(0.8, 0.1, 2.2), relais + Vector3(-1.6, 0.66, 4.6), "eau", false)
+	for k in 2:
+		var robe := Color(0.62, 0.42, 0.28) if k == 0 else Color(0.58, 0.58, 0.62)
+		var c := _f(A + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, relais + Vector3(1.8, SOL, -1.5 + k * 3.0))
+		c.rayon = 1.5
+		c.pauses = Vector2(8, 16)
+		c.teinte = robe
+		c.anims = cheval.anims
+		c.montable = true
 
 
 # ---------------------------------------------------------------- la ferme hors les murs

@@ -46,13 +46,23 @@ func _loin_des_lieux(p: Vector2, marge: float) -> bool:
 	for e in ECHOS:
 		if p.distance_to(e) < 6.0 + marge:
 			return false
+	if Relief._distance_segment(p, Relief.LUCIOLES_BAS - (Relief.LUCIOLES_HAUT - Relief.LUCIOLES_BAS).normalized() * 12.0,
+			Relief.LUCIOLES_HAUT) < 6.0 + marge:
+		return false     # sous le Pont des Lucioles et devant son entrée
 	return p.distance_to(Relief.PONT_OUEST) > 18.0 + marge
 
 
+## Point au hasard dans la forêt, toujours sur l'île (à quelques mètres du bord) et pas sous un pont.
+## L'île déborde la forêt d'origine d'une trentaine de mètres : la forêt va jusqu'au bord.
 func _point_au_hasard(rayon: float) -> Vector2:
-	var a := _hasard.randf() * TAU
-	var r := sqrt(_hasard.randf()) * rayon
-	return Relief.FORET + Vector2(cos(a), sin(a)) * r
+	var p := Relief.FORET
+	for essai in 12:
+		var a := _hasard.randf() * TAU
+		var r := sqrt(_hasard.randf()) * (rayon + 35.0)
+		p = Relief.FORET + Vector2(cos(a), sin(a)) * r
+		if Relief.sur_ile(p.x, p.y, 6.0) and Relief.distance_ponts(p.x, p.y) > 7.0:
+			return p
+	return p
 
 
 # ---------------------------------------------------------------- sentiers
@@ -491,6 +501,17 @@ func _faune() -> void:
 	var chien := _figurant(ANIMAUX + "chien_husky.glb", 0.72, Figurant.Genre.CALME, _v(Relief.FORET + Vector2(18, 8), 0.0))
 	chien.maitre = r
 	chien.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2"], "fuite": ["Gallop"], "salut": []}
+	# Des chevaux qu'on peut monter : deux à l'orée (bout du Pont des Arches), un au pied du Pont des Lucioles.
+	var vers_pont := (Relief.LUCIOLES_HAUT - Relief.LUCIOLES_BAS).normalized()
+	var places := [[Vector2(-312, 18), Color(0.62, 0.42, 0.28)], [Vector2(-318, 24), Color.WHITE],
+			[Relief.LUCIOLES_BAS - vers_pont * 16.0 + vers_pont.orthogonal() * 8.0, Color(0.35, 0.3, 0.32)]]
+	for place: Array in places:
+		var c := _figurant(ANIMAUX + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, _v(place[0], 0.0))
+		c.rayon = 4.0
+		c.pauses = Vector2(8, 16)
+		c.teinte = place[1]
+		c.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
+		c.montable = true
 
 
 # ---------------------------------------------------------------- lumière dorée (étape 3)

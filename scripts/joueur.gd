@@ -37,6 +37,20 @@ const VITESSE_RECENTRAGE := 1.6       # plus c'est grand, plus elle rattrape vit
 const ANGLE_MAX_RECENTRAGE := deg_to_rad(140.0)   # pas de demi-tour automatique quand on revient vers la caméra
 const TANGAGE_REPOS := -0.3
 
+# À cheval : au pas, au galop (Maj, ou joystick poussé à fond), saut ; on monte et on descend avec E
+# (ou le bouton « Monter » qui apparaît à côté d'un cheval).
+const CHEVAL_PAS := 3.4
+const CHEVAL_GALOP := 13.0
+const CHEVAL_ACCELERATION := 7.0
+const CHEVAL_SAUT := 6.0
+const CHEVAL_VIRAGE := 3.5            # le cheval tourne moins vite qu'un piéton
+const CHEVAL_CLIP_PAS := 2.6          # vitesse « naturelle » des cycles du modèle de cheval (à sa taille)
+const CHEVAL_CLIP_GALOP := 10.0
+const SELLE := 0.6                    # hauteur de la selle, en fraction de la hauteur du cheval
+const SELLE_AVANT := 0.22            # le cavalier est un peu en avant du milieu du cheval (m)
+const DISTANCE_MONTER := 3.6
+const CHUTE_MAX := 25.0               # sécurité : plus bas que le dernier sol connu, on y revient
+
 ## Direction donnée par le joystick tactile (x = droite, y = vers l'arrière), longueur de 0 à 1.
 var direction_joystick := Vector2.ZERO
 var premiere_personne := false
@@ -69,6 +83,16 @@ var _sans_entree := 1.0         # depuis combien de temps aucune direction n'est
 var _temps_marche := 0.0        # depuis combien de temps on marche
 var _depuis_regard := 10.0      # depuis combien de temps le joueur n'a pas tourné la caméra lui-même
 
+## Le cheval monté : {modele, hauteur, teinte, anims} (vide quand on est à pied).
+var cheval := {}
+var _personnage: Node3D
+var _forme: CapsuleShape3D
+var _cheval: Node3D
+var _anim_cheval: AnimationPlayer
+var _noms_cheval := {}          # rôle (repos, marche, galop, saut) -> nom réel de l'animation
+var _dernier_sol := Vector3.INF
+var _attente_sol := 0.0
+
 
 func _ready() -> void:
 	add_to_group("joueur")   # les figurants (habitants, animaux) le retrouvent ainsi
@@ -98,25 +122,36 @@ func _physics_process(delta: float) -> void:
 	direction.y = 0.0
 	direction = direction.normalized() * minf(entree.length(), 1.0)
 
-	var vitesse_max := VITESSE_COURSE if Input.is_action_pressed("courir") else VITESSE_MARCHE
-	if direction_joystick.length() > 0.85:
-		vitesse_max = VITESSE_COURSE   # joystick poussé à fond = course
+	var a_cheval := not cheval.is_empty()
+	var vite := Input.is_action_pressed("courir") or direction_joystick.length() > 0.85   # joystick à fond = course
+	var vitesse_max := VITESSE_COURSE if vite else VITESSE_MARCHE
+	if a_cheval:
+		vitesse_max = CHEVAL_GALOP if vite else CHEVAL_PAS
 	var cible := direction * vitesse_max
-	velocity.x = move_toward(velocity.x, cible.x, ACCELERATION * delta)
-	velocity.z = move_toward(velocity.z, cible.z, ACCELERATION * delta)
+	var acceleration := CHEVAL_ACCELERATION if a_cheval else ACCELERATION
+	velocity.x = move_toward(velocity.x, cible.x, acceleration * delta)
+	velocity.z = move_toward(velocity.z, cible.z, acceleration * delta)
 
 	if is_on_floor():
 		if controle_actif and Input.is_action_just_pressed("sauter"):
-			velocity.y = FORCE_SAUT
 			_saute = true
-			_anim.play("Regular_Jump", 0.1)
-			_anim.seek(SAUT_DECOLLAGE, true)
-			_anim.speed_scale = 1.0
+			if a_cheval:
+				velocity.y = CHEVAL_SAUT
+				_jouer_cheval("saut", 0.1)
+			else:
+				velocity.y = FORCE_SAUT
+				_anim.play("Regular_Jump", 0.1)
+				_anim.seek(SAUT_DECOLLAGE, true)
+				_anim.speed_scale = 1.0
 	else:
 		velocity.y -= _gravite * delta
 
 	move_and_slide()
-	if pose == "":
+	_surveiller_chute(delta)
+	if a_cheval:
+		_animer_cheval()
+		_animer_pose(delta)
+	elif pose == "":
 		_animer(delta)
 	else:
 		_animer_pose(delta)
@@ -126,13 +161,18 @@ func _physics_process(delta: float) -> void:
 		_modele.rotation.y = _pivot_lacet.rotation.y
 	elif direction.length() > 0.1:
 		var angle := atan2(-direction.x, -direction.z)
-		_modele.rotation.y = lerp_angle(_modele.rotation.y, angle, 10.0 * delta)
+		_modele.rotation.y = lerp_angle(_modele.rotation.y, angle, (CHEVAL_VIRAGE if a_cheval else 10.0) * delta)
+
+	if controle_actif and Input.is_action_just_pressed("interagir"):
+		basculer_monture()
 
 	_recentrer_camera(delta, direction)
 
 	# En pleine course, la caméra s'ouvre un peu : sensation de vitesse.
 	var vitesse := Vector2(velocity.x, velocity.z).length()
 	var fov_cible := 70.0 + clampf((vitesse - VITESSE_MARCHE) / (VITESSE_COURSE - VITESSE_MARCHE), 0.0, 1.0) * 8.0
+	if not cheval.is_empty():
+		fov_cible = 72.0 + clampf((vitesse - CHEVAL_PAS) / (CHEVAL_GALOP - CHEVAL_PAS), 0.0, 1.0) * 12.0
 	camera.fov = lerpf(camera.fov, fov_cible, 4.0 * delta)
 
 	if controle_actif and Input.is_action_just_pressed("changer_vue"):
@@ -203,6 +243,196 @@ func _recentrer_camera(delta: float, direction: Vector3) -> void:
 	_pivot_tangage.rotation.x = lerpf(_pivot_tangage.rotation.x, TANGAGE_REPOS, k * 0.5)
 
 
+# ---------------------------------------------------------------- à cheval
+
+## Le cheval montable le plus proche (à portée), ou null.
+func cheval_proche() -> Figurant:
+	var meilleur: Figurant = null
+	var d_min := DISTANCE_MONTER
+	for f in get_tree().get_nodes_in_group("montures"):
+		var fig := f as Figurant
+		if fig == null or not fig.visible:
+			continue
+		var d := fig.global_position.distance_to(global_position)
+		if d < d_min:
+			d_min = d
+			meilleur = fig
+	return meilleur
+
+
+## Monter sur le cheval le plus proche, ou en descendre.
+func basculer_monture() -> void:
+	if not cheval.is_empty():
+		descendre()
+	else:
+		var f := cheval_proche()
+		if f:
+			monter(f)
+
+
+func monter(f: Figurant) -> void:
+	if not cheval.is_empty() or f == null:
+		return
+	cheval = {"modele": f.modele, "hauteur": f.hauteur, "teinte": f.teinte, "anims": f.anims}
+	# On se met en selle là où était le cheval, dans le sens où il regardait.
+	var corps_cheval := f.get("_corps") as Node3D
+	var angle := (corps_cheval.global_rotation.y if corps_cheval else _modele.rotation.y) + PI
+	global_position = Vector3(f.global_position.x, global_position.y + 0.2, f.global_position.z)
+	_modele.rotation.y = angle
+	velocity = Vector3.ZERO
+	f.queue_free()
+
+	# Le cheval devient une partie du joueur : même modèle, même taille, même robe.
+	var hauteur_cavalier := os_global("mixamorig_Hips").origin.y - global_position.y
+	_cheval = Joueur.creer_cheval(cheval)
+	_modele.add_child(_cheval)
+	_anim_cheval = _cheval.find_children("*", "AnimationPlayer", true, false)[0] if \
+			not _cheval.find_children("*", "AnimationPlayer", true, false).is_empty() else null
+	_noms_cheval = Joueur.noms_animations_cheval(_anim_cheval)
+	_jouer_cheval("repos", 0.0)
+
+	_personnage.position = Vector3(0, float(cheval["hauteur"]) * SELLE - hauteur_cavalier, -SELLE_AVANT)
+	_selle = NAN
+	prendre_pose("Cavalier")
+	_forme.radius = 0.6
+	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(_bras, "spring_length", 0.0 if premiere_personne else DISTANCE_CAMERA + 2.0, 0.5)
+	t.tween_property(_pivot_lacet, "position:y", HAUTEUR_YEUX + 1.0, 0.5)
+
+
+func descendre() -> void:
+	if cheval.is_empty():
+		return
+	# Le cheval reste là, à côté de nous (il redevient un figurant qu'on peut remonter).
+	var droite := Vector3(cos(_modele.rotation.y), 0, -sin(_modele.rotation.y))
+	var f := Figurant.new()
+	f.name = "cheval_libre_%d" % Time.get_ticks_msec()
+	f.modele = cheval["modele"]
+	f.hauteur = cheval["hauteur"]
+	f.teinte = cheval["teinte"]
+	f.anims = cheval["anims"]
+	f.genre = Figurant.Genre.CALME
+	f.montable = true
+	f.rayon = 3.0
+	f.pauses = Vector2(8, 16)
+	f.sol_fixe = global_position.y
+	f.position = global_position
+	get_parent().add_child(f)
+	# Nous, on descend sur le côté gauche (s'il y a de la place), le cheval reste où il est.
+	var pied := global_position - droite * 1.4
+	var requete := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.0, 0), pied + Vector3(0, 1.0, 0))
+	requete.exclude = [get_rid()]
+	if get_world_3d().direct_space_state.intersect_ray(requete).is_empty():
+		global_position = pied
+
+	_cheval.queue_free()
+	_cheval = null
+	_anim_cheval = null
+	cheval = {}
+	_personnage.position = Vector3.ZERO
+	prendre_pose("")
+	_forme.radius = 0.35
+	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(_bras, "spring_length", 0.0 if premiere_personne else DISTANCE_CAMERA, 0.5)
+	t.tween_property(_pivot_lacet, "position:y", HAUTEUR_YEUX, 0.5)
+
+
+## Fabrique le modèle du cheval (pour le joueur et pour les autres joueurs, voir JoueurDistant).
+## Les chevaux du jeu regardent vers +Z ; le cavalier vers -Z : on le retourne.
+static func creer_cheval(donnees: Dictionary) -> Node3D:
+	var modele: String = donnees["modele"]
+	var noeud: Node3D = (load(modele) as PackedScene).instantiate()
+	var brute: float = Figurant.HAUTEUR_BRUTE.get(modele.get_file().get_basename(), 4.86)
+	noeud.scale = Vector3.ONE * (float(donnees["hauteur"]) / brute)
+	noeud.rotation.y = PI
+	var teinte: Color = donnees.get("teinte", Color.WHITE)
+	for mi: MeshInstance3D in noeud.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = 1   # le cheval reste visible en première personne
+		if teinte == Color.WHITE:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(s)
+			if m is BaseMaterial3D and not m.resource_name.to_lower().contains("eye"):
+				var t: BaseMaterial3D = m.duplicate()
+				t.albedo_color = t.albedo_color * teinte
+				mi.set_surface_override_material(s, t)
+	return noeud
+
+
+## Noms réels des animations du cheval, par rôle (les noms du modèle sont du type « Armature|Gallop »).
+static func noms_animations_cheval(anim: AnimationPlayer) -> Dictionary:
+	var noms := {}
+	if anim == null:
+		return noms
+	var voulus := {"repos": ["Idle", "Idle_2"], "marche": ["Walk"], "galop": ["Gallop"], "saut": ["Gallop_Jump"]}
+	for a in anim.get_animation_list():
+		var court := String(a).get_slice("|", String(a).get_slice_count("|") - 1)
+		for role: String in voulus:
+			if court in voulus[role] and not noms.has(role):
+				noms[role] = a
+				if role != "saut":
+					anim.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	return noms
+
+
+func _jouer_cheval(role: String, fondu := 0.25) -> void:
+	if _anim_cheval and _noms_cheval.has(role) and _anim_cheval.current_animation != _noms_cheval[role]:
+		_anim_cheval.play(_noms_cheval[role], fondu)
+
+
+## Au pas, au galop, au repos, en l'air ; la cadence suit la vitesse ; le cavalier est secoué au galop.
+func _animer_cheval() -> void:
+	if _anim_cheval == null:
+		return
+	var vitesse := Vector2(velocity.x, velocity.z).length()
+	if not is_on_floor():
+		_jouer_cheval("saut", 0.15)
+		_anim_cheval.speed_scale = 1.0
+		return
+	_saute = false
+	var galop := vitesse > (CHEVAL_PAS + CHEVAL_GALOP) * 0.5
+	if vitesse < 0.3:
+		_jouer_cheval("repos", 0.4)
+		_anim_cheval.speed_scale = 1.0
+	elif galop:
+		_jouer_cheval("galop", 0.3)
+		_anim_cheval.speed_scale = clampf(vitesse / CHEVAL_CLIP_GALOP, 0.8, 1.4)
+	else:
+		_jouer_cheval("marche", 0.3)
+		_anim_cheval.speed_scale = clampf(vitesse / CHEVAL_CLIP_PAS, 0.6, 1.5)
+	# Le cavalier suit le mouvement du dos du cheval.
+	var rebond := 0.0
+	if galop and _anim_cheval.current_animation_length > 0.0:
+		rebond = absf(sin(_anim_cheval.current_animation_position / _anim_cheval.current_animation_length * TAU)) * 0.08
+	_personnage.position.y = lerpf(_personnage.position.y, _hauteur_selle() + rebond, 0.3)
+
+
+var _selle := NAN
+func _hauteur_selle() -> float:
+	if is_nan(_selle):
+		_selle = _personnage.position.y
+	return _selle
+
+
+## Sécurité : si l'on tombe quand même d'une île, on revient au dernier endroit sûr.
+func _surveiller_chute(delta: float) -> void:
+	_attente_sol -= delta
+	if is_on_floor() and _attente_sol <= 0.0:
+		_attente_sol = 0.5
+		_dernier_sol = global_position
+	if _dernier_sol.is_finite() and global_position.y < _dernier_sol.y - CHUTE_MAX:
+		global_position = _dernier_sol + Vector3(0, 0.5, 0)
+		velocity = Vector3.ZERO
+
+
+## Pour le jeu à plusieurs : [modèle du cheval, robe, animation, cadence] ou [] à pied.
+func etat_monture() -> Array:
+	if cheval.is_empty() or _anim_cheval == null:
+		return []
+	return [cheval["modele"], float(cheval["hauteur"]), (cheval["teinte"] as Color).to_html(),
+			StringName(_anim_cheval.current_animation), _anim_cheval.speed_scale, _personnage.position.y]
+
+
 func basculer_vue() -> void:
 	premiere_personne = not premiere_personne
 	var animation := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -223,6 +453,7 @@ func _construire_corps() -> void:
 	capsule.radius = 0.35
 	capsule.height = 1.8
 	forme.shape = capsule
+	_forme = capsule
 	forme.position.y = 0.9
 	add_child(forme)
 
@@ -233,6 +464,7 @@ func _construire_corps() -> void:
 	var personnage: Node3D = load(MODELE).instantiate()
 	personnage.rotation.y = PI   # les modèles Mixamo regardent vers +Z, le joueur avance vers -Z
 	_modele.add_child(personnage)
+	_personnage = personnage
 	for maillage in personnage.find_children("*", "MeshInstance3D", true, false):
 		(maillage as MeshInstance3D).layers = 1 << (CALQUE_CORPS - 1)   # masqué en première personne
 
@@ -349,6 +581,13 @@ const POSES := {
 	"Envol": {"chat": "vole", "os": {"LeftArm": Vector3(0.85, 0.3, 0.35), "LeftForeArm": Vector3(0.8, 0.5, 0.3),
 			"RightArm": Vector3(-0.85, 0.3, 0.35), "RightForeArm": Vector3(-0.8, 0.5, 0.3),
 			"Neck": Vector3(0, 1, -0.35)}},
+	# En selle : jambes de part et d'autre du cheval, mains en avant sur les rênes.
+	"Cavalier": {"os": {"Spine": Vector3(0, 1, 0.12), "Spine1": Vector3(0, 1, 0.06),
+			"LeftUpLeg": Vector3(0.62, -0.5, 0.6), "LeftLeg": Vector3(0.1, -0.85, -0.45),
+			"RightUpLeg": Vector3(-0.62, -0.5, 0.6), "RightLeg": Vector3(-0.1, -0.85, -0.45),
+			"LeftArm": Vector3(0.2, -0.75, 0.6), "LeftForeArm": Vector3(-0.15, -0.25, 1),
+			"RightArm": Vector3(-0.2, -0.75, 0.6), "RightForeArm": Vector3(0.15, -0.25, 1),
+			"Neck": Vector3(0, 1, 0.1)}},
 }
 const POSES_SEUL := ["Coucou", "Victoire", "Cœur", "Pensif", "Fier", "Révérence", "Assis"]
 const POSES_CHAT := ["Câlin", "Sur l'épaule", "Sur la tête", "Sur les genoux", "Envol"]
@@ -404,34 +643,63 @@ func prendre_pose(nom: String) -> void:
 
 
 func quitter_pose() -> void:
-	if pose != "":
+	if not cheval.is_empty():
+		prendre_pose("Cavalier")    # à cheval, on reste en selle
+	elif pose != "":
 		prendre_pose("")
 
 
 func _orienter_os(court: String, direction: Vector3) -> void:
-	var i := _squelette.find_bone("mixamorig_" + court)
-	var j := _squelette.find_bone("mixamorig_" + String(ENFANT[court]))
+	Joueur.orienter_os(_squelette, court, direction)
+
+
+static func orienter_os(squelette: Skeleton3D, court: String, direction: Vector3) -> void:
+	var i := squelette.find_bone("mixamorig_" + court)
+	var j := squelette.find_bone("mixamorig_" + String(ENFANT[court]))
 	if i < 0 or j < 0:
 		return
-	var gi := _pose_globale(i)
-	var gj := _pose_globale(j)
+	var gi := pose_globale(squelette, i)
+	var gj := pose_globale(squelette, j)
 	var actuelle := (gj.origin - gi.origin).normalized()
 	var rot := Quaternion(actuelle, direction.normalized())
 	var nouvelle := Basis(rot) * gi.basis.orthonormalized()
-	var parent := _squelette.get_bone_parent(i)
-	var base_parent := _pose_globale(parent).basis.orthonormalized() if parent >= 0 else Basis()
-	_squelette.set_bone_pose_rotation(i, (base_parent.inverse() * nouvelle).get_rotation_quaternion())
+	var parent := squelette.get_bone_parent(i)
+	var base_parent := pose_globale(squelette, parent).basis.orthonormalized() if parent >= 0 else Basis()
+	squelette.set_bone_pose_rotation(i, (base_parent.inverse() * nouvelle).get_rotation_quaternion())
 
 
 ## Pose d'un os dans le repère du squelette, recalculée à partir des poses locales (toujours à jour,
 ## même juste après un changement, contrairement au cache du squelette).
 func _pose_globale(i: int) -> Transform3D:
-	var t := _squelette.get_bone_pose(i)
-	var p := _squelette.get_bone_parent(i)
+	return Joueur.pose_globale(_squelette, i)
+
+
+static func pose_globale(squelette: Skeleton3D, i: int) -> Transform3D:
+	var t := squelette.get_bone_pose(i)
+	var p := squelette.get_bone_parent(i)
 	while p >= 0:
-		t = _squelette.get_bone_pose(p) * t
-		p = _squelette.get_bone_parent(p)
+		t = squelette.get_bone_pose(p) * t
+		p = squelette.get_bone_parent(p)
 	return t
+
+
+## Fige d'un coup un personnage (squelette Mixamo) dans une pose de POSES ; "" = reprend ses animations.
+## Sert à montrer la pose des autres joueurs (voir JoueurDistant).
+static func figer_pose(squelette: Skeleton3D, anim: AnimationPlayer, nom: String) -> void:
+	if nom == "" or not POSES.has(nom):
+		anim.active = true
+		return
+	anim.active = true
+	anim.play(ATTENTES[0])
+	anim.seek(0.4, true)
+	anim.active = false
+	var donnees: Dictionary = POSES[nom]
+	var directions: Dictionary = donnees.get("os", {})
+	for court: String in ORDRE:
+		if directions.has(court):
+			orienter_os(squelette, court, directions[court])
+	var hanches := squelette.find_bone("mixamorig_Hips")
+	squelette.set_bone_pose_position(hanches, squelette.get_bone_pose_position(hanches) - Vector3(0, donnees.get("hanches", 0.0), 0))
 
 
 func _animer_pose(delta: float) -> void:

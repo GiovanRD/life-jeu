@@ -26,6 +26,13 @@ var mode := "jeu":
 	set(valeur):
 		mode = valeur
 		_placer_boutons()
+## Texte du bouton d'action qui apparaît selon la situation (« Monter » près d'un cheval,
+## « Descendre » en selle) ; "" = pas de bouton.
+var texte_action := "":
+	set(valeur):
+		if valeur != texte_action:
+			texte_action = valeur
+			_placer_boutons()
 ## Rectangles (coordonnées écran) où les doigts sont laissés aux boutons de l'interface.
 var zones_ignorees: Array[Rect2] = []
 
@@ -64,6 +71,8 @@ func _placer_boutons() -> void:
 			"photo": {"centre": Vector2(t.x - 150, 62), "rayon": 36.0, "texte": "Photo"},
 			"reseau": {"centre": Vector2(t.x - 238, 62), "rayon": 36.0, "texte": "Amis"},
 		}
+		if texte_action != "":
+			_boutons["action"] = {"centre": Vector2(t.x - 128, t.y - 248), "rayon": 44.0, "texte": texte_action}
 	_centre_joystick = _centre_joystick_repos()
 	_position_manette = _centre_joystick
 	queue_redraw()
@@ -159,6 +168,9 @@ func _appuyer(nom: String) -> void:
 		"vue":
 			if joueur:
 				joueur.basculer_vue()
+		"action":
+			if joueur:
+				joueur.basculer_monture()
 		"monter", "descendre":
 			if pilote:
 				pilote.vertical = 1.0 if nom == "monter" else -1.0

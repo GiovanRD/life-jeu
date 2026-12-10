@@ -12,8 +12,7 @@
 const DOSSIER_DONNEES := "res://donnees_terrain"
 const SCENE_SORTIE := "res://scenes/terrain_monde.tscn"
 const TAILLE := 2048            # 2048 m de côté (1 pixel = 1 m)
-const HAUTEUR_MAX := 120.0      # dénivelé maximal en mètres
-const RAYON_CLAIRIERE := 100.0   # zone plate au centre : la Grande Place, la terrasse du monument et la ville
+const HAUTEUR_MAX := 120.0      # dénivelé maximal en mètresconst RAYON_CLAIRIERE := 100.0   # zone plate au centre : la Grande Place, la terrasse du monument et la ville
 
 
 func _initialize() -> void:
@@ -41,6 +40,19 @@ func _generer() -> void:
 
 	print("Calcul du relief (FastNoiseLite)…")
 	terrain.data.import_images([_creer_relief(), null, null], Vector3(-TAILLE / 2.0, 0, -TAILLE / 2.0), 0.0, HAUTEUR_MAX)
+
+	# Îles flottantes : hors des îles, le terrain est troué (ni sol, ni collision).
+	print("Découpe des îles…")
+	var debut := Time.get_ticks_msec()
+	var moitie := TAILLE / 2.0
+	for y in TAILLE:
+		for x in TAILLE:
+			var gx := x - moitie
+			var gz := y - moitie
+			if not Relief.sur_ile(gx, gz, -0.5):
+				terrain.data.set_control_hole(Vector3(gx, 0, gz), true)
+	terrain.data.update_maps(Terrain3DRegion.TYPE_CONTROL)
+	print("Îles découpées en %d ms" % (Time.get_ticks_msec() - debut))
 
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DOSSIER_DONNEES))
 	terrain.data.save_directory(DOSSIER_DONNEES)

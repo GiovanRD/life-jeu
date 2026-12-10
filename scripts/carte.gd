@@ -158,53 +158,64 @@ func _dessiner_cite() -> void:
 
 
 func _dessiner_royaume() -> void:
-	# Relief : une image calculée une fois (collines plus foncées, creux de la rivière en bleu).
+	# Le ciel : les îles flottent au-dessus des nuages (fond calculé une fois : îles et nuages).
 	if _fond_royaume == null:
 		var n := 140
 		var img := Image.create_empty(n, n, false, Image.FORMAT_RGB8)
+		var bruit := FastNoiseLite.new()
+		bruit.frequency = 0.004
 		for j in n:
 			for i in n:
 				var x := _centre_monde.x - _demi + (i + 0.5) * 2.0 * _demi / n
 				var z := _centre_monde.y - _demi + (j + 0.5) * 2.0 * _demi / n
-				var h := Relief.hauteur(x, z)
-				var t := clampf((h + 20.0) / 80.0, 0.0, 1.0)
-				img.set_pixel(i, j, Color("e8dcbc").lerp(Color("b4a283"), t) if h > -8.0 else Color("a9cfe0"))
+				if Relief.sur_ile(x, z):
+					var h := Relief.hauteur(x, z)
+					var t := clampf((h + 20.0) / 80.0, 0.0, 1.0)
+					img.set_pixel(i, j, Color("e8dcbc").lerp(Color("b4a283"), t))
+				else:
+					img.set_pixel(i, j, Color("cdb8df").lerp(Color("f1dfe9"), 0.5 + 0.5 * bruit.get_noise_2d(x, z)))
 		_fond_royaume = ImageTexture.create_from_image(img)
 	draw_texture_rect(_fond_royaume, _cadre, false)
+	# Bord des îles.
+	for nom: String in Relief.ILES:
+		var bord := PackedVector2Array()
+		for p in Relief.contour_ile(nom, 90):
+			bord.append(_vers_ecran(p))
+		bord.append(bord[0])
+		draw_polyline(bord, Color("7d6a8a"), 2.0)
 	# Forêt, mare et ruisseau.
-	draw_circle(_vers_ecran(Relief.FORET), _longueur(Relief.FORET_RAYON), Color(0.42, 0.6, 0.35, 0.75))
+	var foret := PackedVector2Array()
+	for p in Relief.contour_ile("foret", 90, 8.0):
+		foret.append(_vers_ecran(p))
+	draw_colored_polygon(foret, Color(0.42, 0.6, 0.35, 0.75))
 	for i in Relief.RUISSEAU.size() - 1:
 		draw_line(_vers_ecran(Relief.RUISSEAU[i]), _vers_ecran(Relief.RUISSEAU[i + 1]), Color("6fb2d8"), 3.0)
 	draw_circle(_vers_ecran(Relief.MARE), _longueur(Relief.MARE_RAYON), Color("6fb2d8"))
-	# Plateau des Jardins.
-	draw_circle(_vers_ecran(Relief.JARDINS), _longueur(Relief.JARDINS_RAYON), Color(0.93, 0.62, 0.74, 0.75))
-	# Rivière.
-	var points := PackedVector2Array()
-	var z := _centre_monde.y - _demi
-	while z <= _centre_monde.y + _demi:
-		points.append(_vers_ecran(Vector2(Relief.riviere_x(z), z)))
-		z += 20.0
-	draw_polyline(points, Color("5d9fd0"), _longueur(34.0))
+	# Île des Jardins.
+	var jardins := PackedVector2Array()
+	for p in Relief.contour_ile("jardins", 90, 8.0):
+		jardins.append(_vers_ecran(p))
+	draw_colored_polygon(jardins, Color(0.93, 0.62, 0.74, 0.75))
 	# Cité.
 	var r := Ville.REMPART
 	draw_rect(_rect_ecran(Rect2(-r, -r, 2 * r, 2 * r)), Color("d9c9cf"))
 	draw_rect(_rect_ecran(Rect2(-r, -r, 2 * r, 2 * r)), Color("8d7d86"), false, 2.0)
 	draw_circle(_vers_ecran(Vector2(0, -50)), 6.0, Color("9b6fc4"))
-	# Routes, pont et escalier.
+	# Routes et ponts.
 	for route in Relief.ROUTES:
 		for i in route.size() - 1:
 			draw_line(_vers_ecran(route[i]), _vers_ecran(route[i + 1]), Color("9d7b55"), 3.0)
 	draw_line(_vers_ecran(Relief.PONT_EST), _vers_ecran(Relief.PONT_OUEST), Color("f4f0ea"), 5.0)
 	draw_line(_vers_ecran(Relief.PONT_EST), _vers_ecran(Relief.PONT_OUEST), Color("8d7d86"), 1.0)
 	draw_line(_vers_ecran(Relief.ESCALIER_BAS), _vers_ecran(Relief.ESCALIER_HAUT), Color("f2c14e"), 4.0)
+	draw_line(_vers_ecran(Relief.LUCIOLES_BAS), _vers_ecran(Relief.LUCIOLES_HAUT), Color("9fe6ff"), 4.0)
 	# Noms.
 	_texte("Cité de la Chrysalide", _vers_ecran(Vector2(0, 130)), 16, VIOLET)
 	_texte("Forêt des Murmures", _vers_ecran(Relief.FORET + Vector2(0, -40)), 18, Color("2f4f25"))
 	_texte("Jardins du Crépuscule", _vers_ecran(Relief.JARDINS + Vector2(0, -20)), 18, Color("7a2f55"))
 	_texte("Pont des Arches", _vers_ecran((Relief.PONT_EST + Relief.PONT_OUEST) * 0.5 + Vector2(0, 30)), 13, ENCRE)
 	_texte("Escalier du Crépuscule", _vers_ecran((Relief.ESCALIER_BAS + Relief.ESCALIER_HAUT) * 0.5 + Vector2(60, 0)), 13, ENCRE)
-	_texte("Rivière", _vers_ecran(Vector2(Relief.riviere_x(220), 220)), 13, Color("2d5f85"))
-
+	_texte("Pont des Lucioles", _vers_ecran((Relief.LUCIOLES_BAS + Relief.LUCIOLES_HAUT) * 0.5 + Vector2(55, 0)), 13, ENCRE)
 
 ## Joueur, chat, boussole et légende.
 func _dessiner_reperes() -> void:

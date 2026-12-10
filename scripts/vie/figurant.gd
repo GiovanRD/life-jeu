@@ -52,6 +52,8 @@ var peau := Color.WHITE        # habitants : teinte de la peau
 var caches: Array[String] = []  # parties du modèle à masquer (noms de maillages)
 ## Point vers lequel il se tourne à l'arrêt (groupe qui discute, marchand vers son étal…).
 var point_de_regard := Vector3.INF
+## Un cheval qu'on peut monter : il ne s'écarte pas quand on s'approche (voir Joueur.monter).
+var montable := false
 
 var _corps: Node3D
 var _anim: AnimationPlayer
@@ -130,6 +132,8 @@ func _ready() -> void:
 		return
 	if joueur == null:
 		joueur = get_tree().get_first_node_in_group("joueur") as Node3D
+	if montable:
+		add_to_group("montures")
 	_hasard.seed = hash(name) ^ hash(position)
 	if trajet.size() >= 2:
 		_indice = _hasard.randi() % trajet.size()
@@ -203,6 +207,11 @@ func _reagir_au_joueur() -> void:
 			elif _etat == Etat.SALUE and d > 5.0:
 				_attente = minf(_attente, 0.5)
 		Genre.CALME:
+			if montable:
+				# Un cheval de selle attend tranquillement qu'on monte ; il tourne la tête vers nous.
+				if d < 4.0 and _etat == Etat.MARCHE:
+					_pause()
+				return
 			if d < 1.8 and _etat != Etat.FUITE and maitre == null:
 				_s_ecarter(4.0, vitesse * 1.6, "marche")
 		Genre.SAUVAGE:

@@ -25,10 +25,10 @@ var escalier_visible := true
 func construire() -> void:
 	_preparer(77)
 	_routes()
-	_riviere()
 	_pont_des_arches()
 	if escalier_visible:
 		_escalier_du_crepuscule()
+	_pont_des_lucioles()
 	_terminer()
 
 
@@ -96,14 +96,18 @@ func _poteau(pied: Vector3, destinations: Array) -> void:
 		h -= 0.75
 
 
-## La rivière qui coule dans sa gorge, du nord au sud de la carte.
-func _riviere() -> void:
-	var z := -1000.0
-	while z < 1000.0:
-		var a := Vector3(Relief.riviere_x(z), Relief.RIVIERE_EAU, z)
-		var b := Vector3(Relief.riviere_x(z + 25.0), Relief.RIVIERE_EAU, z + 25.0)
-		_bande_eau(a, b, 34.0)
-		z += 25.0
+## Mur invisible au-dessus d'une balustrade (de a à b, au niveau du sol de la balustrade) :
+## au-dessus du vide, on ne peut pas sauter par-dessus.
+func _mur_invisible(a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	var base := Basis.looking_at(d.normalized(), Vector3.UP)
+	_boite_solide(Vector3(0.4, 3.0, d.length() + 0.3), Transform3D(base, (a + b) * 0.5 + Vector3(0, 2.6, 0)))
+
+
+## Pendentif sous une pile suspendue dans le vide : cône de pierre la pointe en bas, boule d'or lumineuse.
+func _pendentif(haut: Vector3, largeur: float, longueur: float) -> void:
+	_cone(Vector3(largeur, longueur, largeur), haut - Vector3(0, longueur * 0.5, 0), "marbre", true, Basis(Vector3.RIGHT, PI) * _ry(PI * 0.25))
+	_boule(Vector3.ONE * largeur * 0.3, haut - Vector3(0, longueur + largeur * 0.1, 0), "or_lumineux")
 
 
 # ---------------------------------------------------------------- a · le Pont des Arches
@@ -120,19 +124,24 @@ func _pont_des_arches() -> void:
 	_bloc(Vector3(longueur, 0.6, LARGEUR_PONT), Vector3(cx, y - 0.3, z), "paves")
 	for s: float in [-1.0, 1.0]:
 		_bloc(Vector3(longueur, 0.5, 0.5), Vector3(cx, y - 0.65, z + s * (LARGEUR_PONT * 0.5 + 0.1)), "marbre", false)
-		_balustrade(Vector3(est.x, y, z + s * (LARGEUR_PONT * 0.5 - 0.25)), Vector3(ouest.x, y, z + s * (LARGEUR_PONT * 0.5 - 0.25)))
+		var a := Vector3(est.x, y, z + s * (LARGEUR_PONT * 0.5 - 0.25))
+		var b := Vector3(ouest.x, y, z + s * (LARGEUR_PONT * 0.5 - 0.25))
+		_balustrade(a, b)
+		_mur_invisible(a, b)
 
-	# Les arches, jusqu'au fond de la gorge.
-	var bas := Relief.RIVIERE_FOND - 1.5
-	var hauteur := (y - 0.6) - bas
-	var arcade := Formes.arcade(15.0, hauteur, 11.0, hauteur - 8.0, LARGEUR_PONT - 0.6)
+	# Au-dessus du vide entre les deux îles : des arches suspendues, chaque pile finie par un pendentif.
+	var hauteur := 11.0
+	var bas := y - 0.6 - hauteur
+	var arcade := Formes.arcade(15.0, hauteur, 11.0, 3.0, LARGEUR_PONT - 0.6)
 	var n := int(ceil(longueur / 15.0))
 	for k in n:
-		_lot(arcade, "marbre", Transform3D(Basis(), Vector3(est.x - 7.5 - 15.0 * k, bas, z)))
-		# Avant-becs des piles, côté amont et aval, qui fendent le courant.
-		for s: float in [-1.0, 1.0]:
-			var px := est.x - 15.0 * k
-			_cone(Vector3(2.2, hauteur * 0.5, 2.2), Vector3(px, bas + hauteur * 0.25, z + s * (LARGEUR_PONT * 0.5)), "pierre", true, _ry(PI * 0.25))
+		var x := est.x - 7.5 - 15.0 * k
+		if Relief.sur_ile(x, z, -4.0):
+			continue      # au-dessus d'une île, le pont est posé au sol
+		_lot(arcade, "marbre", Transform3D(Basis(), Vector3(x, bas, z)))
+		for px: float in [x - 7.5, x + 7.5]:
+			for s: float in [-1.0, 1.0]:
+				_pendentif(Vector3(px, bas, z + s * (LARGEUR_PONT * 0.5 - 0.9)), 1.6, 5.0)
 
 	# Lanternes de part et d'autre, en quinconce.
 	var nb := 10
@@ -222,15 +231,18 @@ func _axe(bas: Vector3, dir: Vector3, s: float, y: float) -> Vector3:
 	return bas + dir * s + Vector3(0, y, 0)
 
 
-## Sol le plus bas sous un tronçon de l'escalier (pour faire descendre piles et arches jusqu'au terrain).
-func _sol_min(bas: Vector3, dir: Vector3, s: float, longueur: float, largeur: float) -> float:
+## Dessous d'un tronçon de l'escalier : (sol le plus bas, 0) s'il est au-dessus d'une île — piles et
+## arches descendent jusqu'au terrain —, ou (y - 7, 1) s'il passe au-dessus du vide : elles pendent.
+func _dessous(bas: Vector3, dir: Vector3, s: float, longueur: float, largeur: float, y: float) -> Vector2:
 	var droite := dir.cross(Vector3.UP).normalized()
 	var mini := INF
 	for i in 6:
 		for c: float in [-0.5, 0.0, 0.5]:
 			var p := _axe(bas, dir, s + longueur * i / 5.0, 0.0) + droite * c * largeur
+			if not Relief.sur_ile(p.x, p.z, -1.0):
+				return Vector2(y - 7.0, 1.0)
 			mini = minf(mini, Relief.hauteur(p.x, p.z))
-	return mini
+	return Vector2(mini, 0.0)
 
 
 ## Une volée de marches posée sur sa pile, avec rampes sur balustres et collision en pente douce.
@@ -238,13 +250,18 @@ func _volee(bas: Vector3, dir: Vector3, s: float, y: float, contremarche: float,
 	var W := LARGEUR_ESCALIER
 	var volee := MARCHES_PAR_VOLEE * GIRON
 	var montee := contremarche * MARCHES_PAR_VOLEE
-	# La pile sous la volée, jusqu'au sol (un peu enterrée), avec une plinthe et un bandeau.
-	var sol := _sol_min(bas, dir, s, volee, W + 1.6) - 1.0
+	# La pile sous la volée, jusqu'au sol (un peu enterrée) avec une plinthe et un bandeau ;
+	# au-dessus du vide, elle pend et finit par un pendentif.
+	var dessous := _dessous(bas, dir, s, volee, W + 1.6, y)
+	var sol := dessous.x - 1.0
 	var h := y - 0.3 - sol
 	if h > 0.2:
 		var c := _axe(bas, dir, s + volee * 0.5, sol + h * 0.5)
 		_bloc(Vector3(W + 1.6, h, volee + 0.4), c, "marbre", true, base)
-		_bloc(Vector3(W + 2.0, minf(h, 1.6), volee + 0.8), _axe(bas, dir, s + volee * 0.5, sol + minf(h, 1.6) * 0.5), "pierre", false, base)
+		if dessous.y > 0.5:
+			_pendentif(_axe(bas, dir, s + volee * 0.5, sol), 3.6, 9.0)
+		else:
+			_bloc(Vector3(W + 2.0, minf(h, 1.6), volee + 0.8), _axe(bas, dir, s + volee * 0.5, sol + minf(h, 1.6) * 0.5), "pierre", false, base)
 		if h > 6.0:
 			# Étendards violets sur les deux flancs des hautes piles.
 			for cote: float in [-1.0, 1.0]:
@@ -265,6 +282,7 @@ func _volee(bas: Vector3, dir: Vector3, s: float, y: float, contremarche: float,
 	for cote: float in [-1.0, 1.0]:
 		var d := droite * cote * (W * 0.5 - 0.25)
 		_balustrade(a + d, b + d)
+		_mur_invisible(a + d, b + d)
 	# Collision : une rampe lisse (le personnage glisse dessus sans buter sur chaque marche).
 	var pente := (b - a)
 	var base_pente := Basis.looking_at(pente.normalized(), Vector3.UP)
@@ -285,7 +303,8 @@ func _tablier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: float, b
 ## Arche sous un palier, du sol jusqu'au tablier (au-dessus de la rivière, elle plonge dans la gorge).
 func _arche_sous_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: float, base: Basis) -> void:
 	var W := LARGEUR_ESCALIER
-	var sol := _sol_min(bas, dir, s, longueur, W) - 1.0
+	var dessous := _dessous(bas, dir, s, longueur, W, y)
+	var sol := dessous.x - 1.0
 	var h := y - 0.6 - sol
 	if h < 0.3:
 		return
@@ -298,12 +317,12 @@ func _arche_sous_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y
 		return
 	var naissance := h - ouverture * 0.5 - 1.6
 	_lot(Formes.arcade(longueur, h, ouverture, naissance, W - 0.4), "marbre", Transform3D(base_arche, Vector3(milieu.x, sol, milieu.z)))
-	# Avant-becs de pierre sur les piles, quand l'arche descend dans la gorge.
-	if sol < Relief.RIVIERE_EAU + 2.0:
+	# Au-dessus du vide : les piles de l'arche finissent par des pendentifs.
+	if dessous.y > 0.5:
 		for k: float in [-0.5, 0.5]:
 			var p := milieu + dir * k * longueur
 			for cote: float in [-1.0, 1.0]:
-				_cone(Vector3(2.0, h * 0.5, 2.0), Vector3(p.x, sol + h * 0.25, p.z) + base.x * cote * (W * 0.5 - 0.2), "pierre", true, _ry(PI * 0.25))
+				_pendentif(Vector3(p.x, sol, p.z) + base.x * cote * (W * 0.5 - 0.9), 1.8, 5.5)
 
 
 ## Décor d'un palier : balustrades, lanternes, et selon le palier un anneau de lumière à traverser
@@ -313,6 +332,7 @@ func _decor_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: flo
 	for cote: float in [-1.0, 1.0]:
 		var d := droite * cote * (W * 0.5 - 0.25)
 		_balustrade(_axe(bas, dir, s, y) + d, _axe(bas, dir, s + longueur, y) + d)
+		_mur_invisible(_axe(bas, dir, s, y) + d, _axe(bas, dir, s + longueur, y) + d)
 	# Lanternes aux deux bouts, en quinconce ; une lumière sur deux paliers.
 	for k in 2:
 		var cote := 1.0 if (k + v) % 2 == 0 else -1.0
@@ -335,3 +355,85 @@ func _decor_palier(bas: Vector3, dir: Vector3, s: float, longueur: float, y: flo
 		_tore(3.4, 3.7, c, "lumiere", base * Basis(Vector3.RIGHT, PI * 0.5))
 		if v % 2 == 0:
 			_lumiere(c, Color("ffcf80"), 1.0, 10.0)
+
+
+# ---------------------------------------------------------------- le Pont des Lucioles
+
+## De la Forêt des Murmures (au sol) au bord de l'île des Jardins, 32 m plus haut : une longue rampe
+## de pierre claire aux « marches » de lumière, bordée de lanternes à lucioles. Posée sur des piles
+## au-dessus de la forêt, suspendue au-dessus du vide.
+func _pont_des_lucioles() -> void:
+	var a2 := Relief.LUCIOLES_BAS
+	var b2 := Relief.LUCIOLES_HAUT
+	var W := Relief.LARGEUR_LUCIOLES
+	var plat := Vector3(b2.x - a2.x, 0, b2.y - a2.y)
+	var dir := plat.normalized()
+	var L := plat.length()
+	var base := Basis.looking_at(dir, Vector3.UP)
+	var droite := base.x
+	var pied := Vector3(a2.x, 0.0, a2.y)
+	var rampe := L - 6.0                         # puis 6 m de palier d'arrivée, à niveau
+	var haut_rampe := pied + dir * rampe + Vector3(0, Relief.JARDINS_Y, 0)
+	var arrivee := Vector3(b2.x, Relief.JARDINS_Y, b2.y)
+	var pente := haut_rampe - pied
+	var base_pente := Basis.looking_at(pente.normalized(), Vector3.UP)
+
+	# Tablier en pente, bordures de marbre, collision lisse ; palier d'arrivée.
+	_bloc(Vector3(W, 0.6, pente.length() + 0.4), (pied + haut_rampe) * 0.5 - base_pente.y * 0.3, "paves", false, base_pente)
+	_boite_solide(Vector3(W, 0.4, pente.length() + 0.3), Transform3D(base_pente, (pied + haut_rampe) * 0.5 - base_pente.y * 0.2))
+	_bloc(Vector3(W + 0.8, 1.4, pente.length()), (pied + haut_rampe) * 0.5 - base_pente.y * 1.25, "marbre", false, base_pente)
+	_bloc(Vector3(W, 0.6, 6.4), (haut_rampe + arrivee) * 0.5 - Vector3(0, 0.3, 0), "paves", true, base)
+	# Bandes de lumière en travers du tablier, tous les 3 m : on monte sur des marches de lumière.
+	var n := int(rampe / 3.0)
+	for k in n:
+		var p := pied.lerp(haut_rampe, (k + 0.5) / n)
+		_bloc(Vector3(W - 1.0, 0.04, 0.12), p + base_pente.y * 0.02, "lumiere", false, base_pente)
+	# Balustrades (et murs invisibles) des deux côtés.
+	for cote: float in [-1.0, 1.0]:
+		var d := droite * cote * (W * 0.5 - 0.25)
+		_balustrade(pied + d, haut_rampe + d)
+		_mur_invisible(pied + d, haut_rampe + d)
+		_balustrade(haut_rampe + d, arrivee + d)
+		_mur_invisible(haut_rampe + d, arrivee + d)
+
+	# Piles : jusqu'au sol de la forêt, ou suspendues au-dessus du vide (avec pendentif).
+	var piles := int(rampe / 12.0)
+	for k in range(1, piles + 1):
+		var p := pied.lerp(haut_rampe, float(k) / (piles + 0.5))
+		var dessous := p.y - 1.9
+		if Relief.sur_ile(p.x, p.z, -1.0):
+			var sol := Relief.hauteur(p.x, p.z) - 0.5
+			if dessous - sol > 0.5:
+				_bloc(Vector3(W * 0.55, dessous - sol, 2.0), Vector3(p.x, (dessous + sol) * 0.5, p.z), "marbre", true, base)
+				_bloc(Vector3(W * 0.7, 1.0, 2.6), Vector3(p.x, sol + 0.5, p.z), "pierre", false, base)
+		else:
+			_bloc(Vector3(W * 0.55, 5.0, 2.0), Vector3(p.x, dessous - 2.5, p.z), "marbre", false, base)
+			_pendentif(Vector3(p.x, dessous - 5.0, p.z), 2.4, 7.0)
+
+	# Lanternes à lucioles, en quinconce, et un peu de lumière.
+	var nb := int(L / 10.0)
+	for k in nb + 1:
+		var t := float(k) / nb
+		var s := minf(t * L, rampe)
+		var p := pied + dir * (t * L) + Vector3(0, Relief.JARDINS_Y * s / rampe, 0)
+		var cote := 1.0 if k % 2 == 0 else -1.0
+		var q := p + droite * cote * (W * 0.5 - 0.9)
+		_lanterne(q, "champignon")
+		if k % 2 == 0:
+			_lumiere(q + Vector3(0, 3.95, 0), Color("9fe6ff"), 1.1, 10.0)
+
+	# Portes aux deux bouts, avec le nom du pont.
+	var porte := Formes.arcade(W + 2.0, 7.0, W - 0.4, 3.8, 1.2)
+	for bout: Vector3 in [pied - dir * 1.0, arrivee - dir * 0.6]:
+		_lot(porte, "marbre", Transform3D(base, bout))
+		for cote: float in [-1.0, 1.0]:
+			_boule(Vector3.ONE * 0.7, bout + droite * cote * (W * 0.5 + 0.4) + Vector3(0, 7.6, 0), "champignon")
+			_boite_solide(Vector3(1.2, 7.0, 1.2), Transform3D(base, bout + droite * cote * (W * 0.5 + 0.4) + Vector3(0, 3.5, 0)))
+	_etiquette("Pont des Lucioles", pied - dir * 1.0 + Vector3(0, 9.0, 0), 64)
+	_etiquette("Pont des Lucioles", arrivee - dir * 0.6 + Vector3(0, 9.0, 0), 64)
+
+	if etape >= 3:
+		var lucioles := _quad_maillage(0.1, _mat_halo(Color(0.7, 1.6, 1.2)))
+		for k in 4:
+			var c := pied.lerp(haut_rampe, (k + 0.5) / 4.0) + Vector3(0, 2.0, 0)
+			_particules(40, 7.0, c, Vector3(6, 2.5, 10), lucioles, Vector3(0, 0.05, 0), 0.25)

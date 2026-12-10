@@ -41,10 +41,10 @@ var _densite_cite := 0.0
 func _ready() -> void:
 	_zones = [
 		{"nom": "Forêt des Murmures", "classe": ZoneForet, "centre": Relief.FORET,
-			"rayon": Relief.FORET_RAYON + 20.0, "charge": 440.0, "requis": 305.0, "decharge": 520.0,
+			"rayon": Relief.FORET_RAYON + 40.0, "charge": 440.0, "requis": 305.0, "decharge": 520.0,
 			"brume": Color("e9c47e"), "densite": 0.0055},
 		{"nom": "Jardins du Crépuscule", "classe": ZoneJardins, "centre": Relief.JARDINS,
-			"rayon": Relief.JARDINS_RAYON + 20.0, "charge": 400.0, "requis": 172.0, "decharge": 470.0,
+			"rayon": Relief.JARDINS_RAYON + 20.0, "charge": 400.0, "requis": 195.0, "decharge": 470.0,
 			"brume": Color("f2a3b6"), "densite": 0.0035},
 	]
 	for z in _zones:

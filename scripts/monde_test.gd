@@ -52,7 +52,6 @@ func _ready() -> void:
 		await get_tree().physics_frame
 	_joueur.set_physics_process(true)
 
-	_creer_arbres()
 	_creer_nuages()
 	# Le chat-papillon qui suit le joueur partout.
 	_chat = Chat.new()
@@ -76,6 +75,15 @@ func _ready() -> void:
 	if i != -1 and i + 1 < arguments.size():
 		if arguments.has("--premiere-personne"):
 			_joueur.basculer_vue()
+		if arguments.has("--cheval"):
+			await get_tree().create_timer(0.5).timeout
+			_joueur.monter(_joueur.cheval_proche())
+			if arguments.has("--galop"):
+				Input.action_press("courir")
+		if arguments.has("--carte"):
+			var interface := get_node("Interface") as Interface
+			interface.ouvrir_carte()
+			interface.carte._choisir(false)
 		if arguments.has("--panneau-amis"):
 			(get_node("Interface") as Interface).ouvrir_reseau()
 		# « --vue x,y,z,cx,cy,cz » : caméra fixe placée en (x,y,z) qui regarde (cx,cy,cz), interface masquée.
@@ -117,8 +125,10 @@ func _creer_ambiance() -> void:
 	ciel.sky_top_color = Color("3b2a78")
 	ciel.sky_horizon_color = Color("f2a46b")
 	ciel.sky_curve = 0.12
-	ciel.ground_horizon_color = Color("c98a7a")
-	ciel.ground_bottom_color = Color("2a1d3d")
+	# Sous l'horizon, le ciel continue (on est sur des îles flottantes) : rose puis violet.
+	ciel.ground_horizon_color = Color("e7a28a")
+	ciel.ground_bottom_color = Color("6a4f9e")
+	ciel.ground_curve = 0.2
 	ciel.sun_angle_max = 12.0
 	ciel.sun_curve = 0.08
 
@@ -153,8 +163,9 @@ func _creer_ambiance() -> void:
 		env.fog_density = 0.0016
 		env.fog_sun_scatter = 0.45
 		env.fog_aerial_perspective = 0.5
-		env.fog_height = 1.5
-		env.fog_height_density = 0.18
+		# Brume plus dense vers le bas : le vide sous les îles se fond dans une brume violette.
+		env.fog_height = -60.0
+		env.fog_height_density = 0.008
 		env.adjustment_saturation = 1.18
 		env.adjustment_contrast = 1.06
 
@@ -219,6 +230,13 @@ func _creer_passages_et_regions() -> void:
 	passages.construire()
 	add_child(passages)
 
+	# Le dessous des îles flottantes, leurs papillons porteurs, les murets du bord, les îlots lointains.
+	var iles := Iles.new()
+	iles.name = "Iles"
+	iles.etape = etape
+	iles.construire()
+	add_child(iles)
+
 	var zones := GestionZones.new()
 	zones.name = "Regions"
 	zones.joueur = _joueur
@@ -226,99 +244,6 @@ func _creer_passages_et_regions() -> void:
 	zones.environnement = _env
 	zones.cite = _place
 	add_child(zones)
-
-
-## 500 arbres sur les collines autour de la Cité (chênes et cerisiers importés, ou formes simples s'ils manquent).
-func _creer_arbres() -> void:
-	var tronc := _cylindre(0.15, 0.3, 3.0)
-	var bois := StandardMaterial3D.new()
-	bois.albedo_color = Color("4a3328")
-	tronc.material = bois
-
-	var feuillage := SphereMesh.new()
-	feuillage.radius = 2.0
-	feuillage.height = 3.2
-	feuillage.radial_segments = 12
-	feuillage.rings = 6
-	var fleurs := StandardMaterial3D.new()
-	fleurs.albedo_color = Color("c46fd0")
-	fleurs.roughness = 0.9
-	feuillage.material = fleurs
-
-	var hasard := RandomNumberGenerator.new()
-	hasard.seed = 7
-	var positions: Array[Transform3D] = []
-	while positions.size() < 500:
-		var angle := hasard.randf() * TAU
-		var distance := hasard.randf_range(135.0, 700.0)
-		var p := Vector3(cos(angle), 0, sin(angle)) * distance
-		if Relief.zone_reservee(p.x, p.z):   # pas d'arbre sur la Cité, la rivière, les routes ni les régions
-			continue
-		var h := _terrain.data.get_height(p)
-		if is_nan(h):
-			continue
-		p.y = h
-		var echelle := hasard.randf_range(0.8, 1.4)
-		positions.append(Transform3D(Basis().rotated(Vector3.UP, hasard.randf() * TAU).scaled(Vector3.ONE * echelle), p))
-
-	# Avec les modèles importés (chênes et cerisiers, versions légères) : des paquets de 150 m,
-	# pour que seuls les paquets visibles soient dessinés, et rien au-delà de 650 m (la brume le cache).
-	var especes := [Batisseur.maillage_modele("res://modeles/nature/chene_loin.res"),
-			Batisseur.maillage_modele("res://modeles/nature/cerisier_loin.res")]
-	if especes[0] and especes[1]:
-		var paquets := {}
-		for i in positions.size():
-			var t := positions[i]
-			var e := i % 2
-			var m: Mesh = especes[e]
-			var boite := m.get_aabb()
-			var s := (10.0 if e == 0 else 7.5) / boite.size.y
-			var b := t.basis.scaled(Vector3.ONE * s)
-			var decal := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
-			var cle := Vector3i(floori(t.origin.x / 150.0), floori(t.origin.z / 150.0), e)
-			if not paquets.has(cle):
-				paquets[cle] = []
-			paquets[cle].append(Transform3D(b, t.origin - b * decal))
-		# De près (moins de 190 m du paquet) : version moyenne, plus fine ; au-delà : version légère.
-		var moyens := [Batisseur.maillage_modele("res://modeles/nature/chene_moyen.res"),
-				Batisseur.maillage_modele("res://modeles/nature/cerisier_moyen.res")]
-		for cle: Vector3i in paquets:
-			var liste: Array = paquets[cle]
-			for detail in 2:
-				var m: Mesh = moyens[cle.z] if detail == 0 else especes[cle.z]
-				if m == null:
-					continue
-				var multi := MultiMesh.new()
-				multi.transform_format = MultiMesh.TRANSFORM_3D
-				multi.mesh = m
-				multi.instance_count = liste.size()
-				for i in liste.size():
-					multi.set_instance_transform(i, liste[i])
-				var instance := MultiMeshInstance3D.new()
-				instance.multimesh = multi
-				if detail == 0:
-					instance.visibility_range_end = 190.0
-				else:
-					instance.visibility_range_begin = 190.0 if moyens[cle.z] else 0.0
-					instance.visibility_range_end = 650.0
-					instance.visibility_range_end_margin = 60.0
-					instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-					instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(instance)
-		return
-
-	for partie in [[tronc, 1.5], [feuillage, 3.8]]:
-		var multi := MultiMesh.new()
-		multi.transform_format = MultiMesh.TRANSFORM_3D
-		multi.mesh = partie[0]
-		multi.instance_count = positions.size()
-		for i in positions.size():
-			var t := positions[i]
-			t.origin += t.basis.y * partie[1]
-			multi.set_instance_transform(i, t)
-		var instance := MultiMeshInstance3D.new()
-		instance.multimesh = multi
-		add_child(instance)
 
 
 ## Commandes tactiles, boutons Carte et Photo, carte et mode photo (voir interface.gd).
