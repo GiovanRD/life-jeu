@@ -98,6 +98,8 @@ var _cheval: Node3D
 var _anim_cheval: AnimationPlayer
 var _noms_cheval := {}          # rôle (repos, marche, galop, saut) -> nom réel de l'animation
 var _dernier_sol := Vector3.INF
+## Le combat (épée, bouclier, roulade, parade…) : voir combat/combat_joueur.gd.
+var combat: CombatJoueur
 var _attente_sol := 0.0
 
 
@@ -105,6 +107,10 @@ func _ready() -> void:
 	add_to_group("joueur")   # les figurants (habitants, animaux) le retrouvent ainsi
 	_construire_corps()
 	_construire_camera()
+	combat = CombatJoueur.new()
+	combat.name = "Combat"
+	combat.joueur = self
+	add_child(combat)
 
 
 func _physics_process(delta: float) -> void:
@@ -134,13 +140,24 @@ func _physics_process(delta: float) -> void:
 	var vitesse_max := VITESSE_COURSE if vite else VITESSE_MARCHE
 	if a_cheval:
 		vitesse_max = CHEVAL_GALOP if vite else CHEVAL_PAS
+	var en_combat := combat != null and combat.actif()
+	if en_combat and combat.vitesse_max(vite) > 0.0:
+		vitesse_max = combat.vitesse_max(vite)
 	var cible := direction * vitesse_max
 	var acceleration := CHEVAL_ACCELERATION if a_cheval else ACCELERATION
+	if en_combat:
+		# En combat : départs et arrêts nets, et la roulade ou l'élan des coups prennent la main.
+		var imposee: Variant = combat.vitesse_imposee(direction)
+		if imposee != null:
+			cible = imposee
+			acceleration = 80.0
+		elif combat.en_garde:
+			acceleration = 45.0
 	velocity.x = move_toward(velocity.x, cible.x, acceleration * delta)
 	velocity.z = move_toward(velocity.z, cible.z, acceleration * delta)
 
 	if is_on_floor():
-		if controle_actif and Input.is_action_just_pressed("sauter"):
+		if controle_actif and Input.is_action_just_pressed("sauter") and (not en_combat or combat.peut_sauter()):
 			_saute = true
 			if a_cheval:
 				velocity.y = CHEVAL_SAUT
@@ -159,12 +176,15 @@ func _physics_process(delta: float) -> void:
 		_animer_cheval()
 		_animer_pose(delta)
 	elif pose == "":
-		_animer(delta)
+		if not (en_combat and combat.animer(delta)):
+			_animer(delta)
 	else:
 		_animer_pose(delta)
 
 	# Le corps se tourne vers la direction de marche (ou suit le regard en première personne).
-	if premiere_personne:
+	if en_combat and combat.orienter(delta):
+		pass
+	elif premiere_personne:
 		_modele.rotation.y = _pivot_lacet.rotation.y
 	elif direction.length() > 0.1:
 		var angle := atan2(-direction.x, -direction.z)
@@ -173,7 +193,8 @@ func _physics_process(delta: float) -> void:
 	if controle_actif and Input.is_action_just_pressed("interagir"):
 		basculer_monture()
 
-	_recentrer_camera(delta, direction)
+	if not (en_combat and combat.verrouille()):
+		_recentrer_camera(delta, direction)
 
 	# En pleine course, la caméra s'ouvre un peu : sensation de vitesse.
 	var vitesse := Vector2(velocity.x, velocity.z).length()
@@ -200,6 +221,26 @@ func etat_animation() -> Array:
 	if _anim.current_animation == "":
 		return [&"", 0.0, 1.0]
 	return [StringName(_anim.current_animation), _anim.current_animation_position, _anim.speed_scale]
+
+
+func lecteur() -> AnimationPlayer:
+	return _anim
+
+
+func squelette() -> Skeleton3D:
+	return _squelette
+
+
+## Orientation (lacet) de la caméra.
+func lacet_camera() -> float:
+	return _pivot_lacet.rotation.y
+
+
+## Tourne doucement la caméra vers `angle` (cible verrouillée en combat).
+func viser_camera(angle: float, delta: float) -> void:
+	_pivot_lacet.rotation.y = lerp_angle(_pivot_lacet.rotation.y, angle, minf(1.0, 5.0 * delta))
+	_pivot_tangage.rotation.x = lerpf(_pivot_tangage.rotation.x, -0.22, minf(1.0, 3.0 * delta))
+	_lacet_commandes = _pivot_lacet.rotation.y
 
 
 func tourner_corps(angle: float) -> void:
@@ -612,6 +653,14 @@ const POSES := {
 	"Envol": {"chat": "vole", "os": {"LeftArm": Vector3(0.85, 0.3, 0.35), "LeftForeArm": Vector3(0.8, 0.5, 0.3),
 			"RightArm": Vector3(-0.85, 0.3, 0.35), "RightForeArm": Vector3(-0.8, 0.5, 0.3),
 			"Neck": Vector3(0, 1, -0.35)}},
+	# Sur un banc (intro) : cuisses à l'horizontale sur l'assise (48 cm), tibias à la verticale, mains sur
+	# les cuisses, le regard un peu levé vers le monument.
+	"Banc": {"hanches": 0.33, "os": {"Spine": Vector3(0, 1, -0.04), "Spine1": Vector3(0, 1, 0.02),
+			"LeftUpLeg": Vector3(0.12, -0.1, 1), "LeftLeg": Vector3(0.03, -1, 0.1),
+			"RightUpLeg": Vector3(-0.12, -0.1, 1), "RightLeg": Vector3(-0.03, -1, 0.1),
+			"LeftArm": Vector3(0.18, -0.95, 0.25), "LeftForeArm": Vector3(0.03, -0.5, 0.87),
+			"RightArm": Vector3(-0.18, -0.95, 0.25), "RightForeArm": Vector3(-0.03, -0.5, 0.87),
+			"Neck": Vector3(0, 1, -0.1)}},
 	# En selle : jambes de part et d'autre du cheval, mains en avant sur les rênes.
 	"Cavalier": {"os": {"Spine": Vector3(0, 1, 0.12), "Spine1": Vector3(0, 1, 0.06),
 			"LeftUpLeg": Vector3(0.62, -0.5, 0.6), "LeftLeg": Vector3(0.1, -0.85, -0.45),
@@ -671,6 +720,37 @@ func prendre_pose(nom: String) -> void:
 	_pose_cible = cible
 	_pose_t = 0.0
 	pose = nom if nom != "" else "__retour"
+
+
+## Cinématique d'ouverture : le personnage est assis sur un banc, immobile (physique coupée).
+## `pied` = au sol, sous le milieu de l'assise ; `face` = direction vers laquelle il regarde.
+func asseoir(pied: Vector3, face: Vector3) -> void:
+	set_physics_process(false)
+	velocity = Vector3.ZERO
+	global_position = pied
+	_modele.rotation.y = atan2(-face.x, -face.z)
+	Joueur.figer_pose(_squelette, _anim, "Banc")
+	pose = "Banc"
+
+
+## Se lève du banc : le corps glisse vers l'avant pendant que la pose revient à l'attente.
+## (La capsule est placée tout de suite devant le banc, pour ne pas entrer dans sa collision.)
+func se_lever() -> void:
+	var avant := regard()
+	global_position += avant * 0.8
+	_modele.position = -avant * 0.8
+	set_physics_process(true)
+	prendre_pose("")
+	create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT) \
+			.tween_property(_modele, "position", Vector3.ZERO, DUREE_POSE)
+
+
+## Oriente la caméra (lacet, tangage en radians) ; les commandes suivent.
+func regler_camera(lacet: float, tangage: float) -> void:
+	_pivot_lacet.rotation.y = lacet
+	_pivot_tangage.rotation.x = tangage
+	_lacet_commandes = lacet
+	_depuis_regard = 0.0
 
 
 func quitter_pose() -> void:

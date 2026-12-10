@@ -8,19 +8,37 @@ extends Node3D
 ## (saut, chute, pont), il vole avec ses ailes de papillon. S'il est trop loin, il réapparaît
 ## dans un nuage d'étincelles.
 ##
-## Le modèle est un seul bloc (sans squelette) : il est animé en bougeant tout le corps
-## (petits bonds en marchant, respiration, battements des ailes en vol).
+## Le compagnon se choisit (`espece`) : le chat ailé ou le serpent ailé. Les deux portent les mêmes ailes
+## de papillon (outils/animer_modeles.gd), qui battent par programme : vite en vol, doucement au repos.
+##   - le chat a un squelette et les animations du chat tigré (repos, marche, course, saut) ;
+##   - le serpent a son propre squelette, animé par programme (il ondule en avançant, se balance au repos).
 ##
-## Mode photo : `attache` place le chat dans les bras du joueur, sur son épaule, sur sa tête,
+## Mode photo : `attache` place le compagnon dans les bras du joueur, sur son épaule, sur sa tête,
 ## sur ses genoux, le fait voler autour de lui, s'asseoir à côté, ou le cache.
 
-const MODELE := "res://modeles/personnages/chat.glb"
-const HAUTEUR := 0.52                  # hauteur du chat (oreilles et ailes comprises), en mètres
+const ESPECES := {
+	"chat": {"nom": "Chat", "modele": "res://modeles/personnages/chat_anime.scn", "brute": 1.867, "hauteur": 0.52},
+	"serpent": {"nom": "Serpent", "modele": "res://modeles/personnages/serpent.scn", "brute": 1.9, "hauteur": 0.62},
+}
+const AILE := "res://modeles/personnages/aile_chat.res"
+const OPTIONS := "user://options.cfg"
 const DISTANCE_SUIVI := 1.9            # retard le long du chemin du joueur
 const VITESSE_MAX := 10.0
 const DISTANCE_TELEPORT := 22.0
 
 var joueur: Joueur
+## "chat" ou "serpent" (le choix est gardé d'une partie à l'autre).
+var espece := "":
+	set(valeur):
+		if not ESPECES.has(valeur) or valeur == espece:
+			return
+		espece = valeur
+		if is_inside_tree() and _corps:
+			_construire_apparence()
+			var options := ConfigFile.new()
+			options.load(OPTIONS)
+			options.set_value("compagnon", "espece", espece)
+			options.save(OPTIONS)
 ## "" (suit le joueur), "bras", "epaule", "tete", "genoux", "vole", "assis_cote", "cache".
 var attache := "":
 	set(valeur):
@@ -28,7 +46,14 @@ var attache := "":
 		visible = valeur != "cache"
 
 var _corps: Node3D           # pivot animé (bonds, assis…)
-var _maillage: MeshInstance3D
+var _apparence: Node3D       # le modèle de l'espèce choisie
+var _anim: AnimationPlayer
+var _noms_anim := {}         # rôle (repos, marche, course, vol) -> nom réel de l'animation
+var _ailes: Array[Node3D] = []
+var _bases_ailes: Array[Transform3D] = []
+var _squelette: Skeleton3D
+var _chaines: Array = []     # serpent : [{os, queue, repos, axe_haut, axe_cote}]
+var _phase_serpent := 0.0
 var _trace: Array[Vector3] = []
 var _vitesse := Vector3.ZERO
 var _temps := 0.0
@@ -43,24 +68,13 @@ var _rayon := PhysicsRayQueryParameters3D.new()
 
 
 func _ready() -> void:
+	if espece == "":
+		var options := ConfigFile.new()
+		options.load(OPTIONS)
+		espece = options.get_value("compagnon", "espece", "chat")
 	_corps = Node3D.new()
 	add_child(_corps)
-	var m := Batisseur.maillage_modele(MODELE)
-	_maillage = MeshInstance3D.new()
-	if m:
-		_maillage.mesh = m
-		var boite := m.get_aabb()
-		var s := HAUTEUR / boite.size.y
-		# Pattes à y = 0, centré ; le modèle regarde vers +Z.
-		_maillage.transform = Transform3D(Basis.from_scale(Vector3.ONE * s),
-				-Vector3(boite.get_center().x, boite.position.y, boite.get_center().z) * s)
-	else:
-		var capsule := CapsuleMesh.new()
-		capsule.radius = 0.15
-		capsule.height = 0.5
-		_maillage.mesh = capsule
-		_maillage.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.18, 0))
-	_corps.add_child(_maillage)
+	_construire_apparence()
 	_etincelles = _creer_etincelles(24, 0.9, false)
 	_pouf = _creer_etincelles(40, 0.8, true)
 	_rayon.collision_mask = 1
@@ -158,16 +172,185 @@ func _sol_sous(point: Vector3, depuis: float) -> float:
 
 func _animer_corps(delta: float, vitesse: float) -> void:
 	_phase_pas += delta * (4.0 + vitesse * 2.6)
-	var bond := absf(sin(_phase_pas)) * 0.06 * clampf(vitesse / 2.0, 0.0, 1.0) * (1.0 - _vol)
 	var respiration := sin(_temps * 2.4) * 0.012
 	var t := Transform3D()
-	# Assis : l'arrière-train se pose, le buste se relève.
-	t.basis = Basis(Vector3.RIGHT, -0.2 * _assis + sin(_phase_pas * 2.0) * 0.05 * clampf(vitesse / 3.0, 0.0, 1.0))
-	t.origin = Vector3(0, bond - 0.03 * _assis + _vol * (0.12 + sin(_temps * 3.0) * 0.08), 0)
-	# En vol : battements d'ailes rapides (le corps entier « vibre » sur la largeur).
-	var battement := 1.0 + _vol * sin(_temps * 26.0) * 0.07
-	t.basis = t.basis * Basis.from_scale(Vector3(battement, 1.0 + respiration, 1.0 - 0.05 * _assis))
+	var envol := _vol * (0.12 + sin(_temps * 3.0) * 0.08)
+	if espece == "serpent":
+		# Le serpent glisse : pas de bonds, il se dresse un peu plus quand il vole.
+		t.origin = Vector3(0, envol, 0)
+		t.basis = Basis.from_scale(Vector3(1.0, 1.0 + respiration, 1.0))
+		_animer_serpent(delta, vitesse)
+	else:
+		# Assis : l'arrière-train se pose, le buste se relève.
+		t.basis = Basis(Vector3.RIGHT, -0.2 * _assis)
+		t.origin = Vector3(0, -0.03 * _assis + envol, 0)
+		t.basis = t.basis * Basis.from_scale(Vector3(1.0, 1.0 + respiration, 1.0 - 0.05 * _assis))
+		_animer_chat(vitesse)
 	_corps.transform = t
+	_battre_des_ailes()
+
+
+# ---------------------------------------------------------------- apparence
+
+## Construit (ou reconstruit, si on change de compagnon) le modèle de l'espèce choisie.
+func _construire_apparence() -> void:
+	if _apparence:
+		_apparence.queue_free()
+	_apparence = null
+	_anim = null
+	_noms_anim = {}
+	_ailes.clear()
+	_bases_ailes.clear()
+	_squelette = null
+	_chaines.clear()
+	var donnees: Dictionary = ESPECES[espece]
+	var scene: PackedScene = load(donnees["modele"]) if ResourceLoader.exists(donnees["modele"]) else null
+	if scene == null:
+		push_warning("Compagnon : modèle introuvable " + String(donnees["modele"]))
+		return
+	_apparence = scene.instantiate()
+	_apparence.scale = Vector3.ONE * (float(donnees["hauteur"]) / float(donnees["brute"]))
+	_corps.add_child(_apparence)
+	for mi: MeshInstance3D in _apparence.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mi.name == "Corps" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var squelettes := _apparence.find_children("*", "Skeleton3D", true, false)
+	_squelette = squelettes[0] if not squelettes.is_empty() else null
+
+	var lecteurs := _apparence.find_children("*", "AnimationPlayer", true, false)
+	if not lecteurs.is_empty():
+		_anim = lecteurs[0]
+		# (Godot retire le suffixe « _Loop » des noms à l'import : « Jump_Loop » devient « Jump ».)
+		var voulus := {"repos": ["Idle"], "marche": ["Walk"], "course": ["Run"], "vol": ["Jump_Loop", "Jump"]}
+		for a in _anim.get_animation_list():
+			var court := String(a).get_slice("|", String(a).get_slice_count("|") - 1)
+			for role: String in voulus:
+				if court in voulus[role] and not _noms_anim.has(role):
+					_noms_anim[role] = a
+					_anim.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+
+	# Ailes : déjà dans le modèle du chat ; on les accroche au serpent.
+	if espece == "serpent" and _squelette:
+		_preparer_serpent()
+	for nom in ["AileD", "AileG"]:
+		var pivot := _apparence.find_child(nom, true, false) as Node3D
+		if pivot:
+			_ailes.append(pivot)
+			_bases_ailes.append(pivot.transform)
+
+
+func _jouer(role: String, fondu := 0.25) -> void:
+	if _anim and _noms_anim.has(role) and _anim.current_animation != _noms_anim[role]:
+		_anim.play(_noms_anim[role], fondu)
+
+
+func _animer_chat(vitesse: float) -> void:
+	if _anim == null:
+		return
+	if _vol > 0.5:
+		_jouer("vol", 0.3)
+		_anim.speed_scale = 0.6
+	elif vitesse > 2.8:
+		_jouer("course", 0.25)
+		_anim.speed_scale = clampf(vitesse / 5.0, 0.7, 1.6)
+	elif vitesse > 0.25:
+		_jouer("marche", 0.25)
+		_anim.speed_scale = clampf(vitesse / 1.4, 0.6, 1.8)
+	else:
+		_jouer("repos", 0.4)
+		_anim.speed_scale = 1.0
+
+
+## Battements : rapides et amples en vol, lents et légers au repos (les ailes respirent).
+func _battre_des_ailes() -> void:
+	var angle := 0.0
+	if _vol > 0.01:
+		angle = lerpf(0.0, sin(_temps * 22.0) * 0.75 + 0.15, _vol)
+	angle += (1.0 - _vol) * (sin(_temps * 1.6) * 0.07 + maxf(0.0, sin(_temps * 0.45)) * 0.12)
+	for i in _ailes.size():
+		_ailes[i].transform = _bases_ailes[i] * Transform3D(Basis(Vector3.BACK, angle), Vector3.ZERO)
+
+
+## Serpent : retrouve les chaînes d'os (la queue, et les deux chaînes du buste jusqu'à la tête)
+## et lui accroche les ailes du chat dans le dos.
+func _preparer_serpent() -> void:
+	var sq := _squelette
+	var depart := sq.find_bone("Bone_000")
+	if depart < 0:
+		return
+	var plus_basse := INF
+	for enfant in sq.get_bone_children(depart):
+		var os := PackedInt32Array()
+		var b := enfant
+		while b >= 0:
+			os.append(b)
+			var suivants := sq.get_bone_children(b)
+			b = suivants[0] if not suivants.is_empty() else -1
+		var chaine := {"os": os, "queue": false, "repos": [], "axe_haut": [], "axe_cote": []}
+		for o in os:
+			var g := sq.get_bone_global_rest(o)
+			chaine["repos"].append(sq.get_bone_rest(o).basis.get_rotation_quaternion())
+			# Axes du squelette (le cobra regarde vers +X) exprimés dans le repère de chaque os.
+			chaine["axe_haut"].append((g.basis.inverse() * Vector3.UP).normalized())
+			chaine["axe_cote"].append((g.basis.inverse() * Vector3.BACK).normalized())
+		_chaines.append(chaine)
+		var fin_y := sq.get_bone_global_rest(os[os.size() - 1]).origin.y
+		if fin_y < plus_basse:
+			plus_basse = fin_y
+	for chaine: Dictionary in _chaines:
+		var os: PackedInt32Array = chaine["os"]
+		chaine["queue"] = is_equal_approx(sq.get_bone_global_rest(os[os.size() - 1]).origin.y, plus_basse)
+
+	# Les ailes, dans le dos du buste dressé (au tiers de la chaîne qui monte vers la tête).
+	var buste: Dictionary = {}
+	for chaine: Dictionary in _chaines:
+		if not chaine["queue"]:
+			buste = chaine
+			break
+	if buste.is_empty() or not ResourceLoader.exists(AILE):
+		return
+	var os_dos: int = buste["os"][int(buste["os"].size() * 0.35)]
+	var attache := BoneAttachment3D.new()
+	attache.name = "AttacheAiles"
+	attache.bone_name = sq.get_bone_name(os_dos)
+	sq.add_child(attache)
+	var repere := sq.get_bone_global_rest(os_dos)
+	var maillage: Mesh = load(AILE)
+	for cote in [1.0, -1.0]:
+		# Repère de l'aile : X vers l'extérieur, Y en haut, Z vers l'avant (+X du cobra).
+		var base := Basis(Vector3(0, 0, -cote), Vector3.UP, Vector3.RIGHT).scaled(Vector3.ONE * 1.5)
+		var pivot := Node3D.new()
+		pivot.name = "AileD" if cote > 0.0 else "AileG"
+		pivot.transform = repere.affine_inverse() * Transform3D(base, repere.origin + Vector3(-0.09, 0.02, 0))
+		attache.add_child(pivot)
+		var mi := MeshInstance3D.new()
+		mi.mesh = maillage
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.add_child(mi)
+
+
+## Le serpent ondule : la queue en vague qui court vers l'arrière quand il avance,
+## le buste se balance doucement et la tête suit en regardant autour d'elle.
+func _animer_serpent(delta: float, vitesse: float) -> void:
+	if _squelette == null or _chaines.is_empty():
+		return
+	var mouvement := clampf(vitesse / 3.0, 0.0, 1.0)
+	_phase_serpent += delta * (1.2 + vitesse * 2.2)
+	for chaine: Dictionary in _chaines:
+		var os: PackedInt32Array = chaine["os"]
+		var n := os.size()
+		for k in n:
+			var t := float(k + 1) / n
+			var lacet := 0.0
+			var tangage := 0.0
+			if chaine["queue"]:
+				lacet = (0.02 + 0.11 * mouvement + 0.04 * _vol) * sin(_phase_serpent - t * 7.0)
+			else:
+				lacet = (0.012 + 0.02 * mouvement) * sin(_temps * 1.1 - t * 2.6) \
+						+ 0.01 * sin(_temps * 0.37 + 1.3) * t
+				tangage = 0.008 * sin(_temps * 1.7 - t * 3.0) + 0.006 * _assis * t
+			var q: Quaternion = chaine["repos"][k]
+			q = q * Quaternion(chaine["axe_haut"][k], lacet) * Quaternion(chaine["axe_cote"][k], tangage)
+			_squelette.set_bone_pose_rotation(os[k], q)
 
 
 ## Dans les bras, sur l'épaule, sur la tête ou sur les genoux du joueur (mode photo).

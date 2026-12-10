@@ -53,12 +53,23 @@ func _ready() -> void:
 	_joueur.set_physics_process(true)
 
 	_creer_nuages()
+	# Les trois dirigeables qui font le tour de la carte, et les monstres en bordure des régions.
+	var dirigeables := Dirigeables.new()
+	dirigeables.name = "Dirigeables"
+	add_child(dirigeables)
+	var monstres := Monstres.new()
+	monstres.name = "Monstres"
+	monstres.joueur = _joueur
+	add_child(monstres)
 	# Le chat-papillon qui suit le joueur partout.
 	_chat = Chat.new()
 	_chat.name = "Chat"
 	_chat.joueur = _joueur
 	add_child(_chat)
 	_creer_interface()
+	# L'intro (voir intro.gd), sauf pour les captures, un départ ailleurs ou « -- --sans-intro ».
+	if not (arguments.has("--sans-intro") or arguments.has("--capture") or id != -1):
+		_lancer_intro()
 
 	# Jeu à plusieurs lancé directement : « -- --heberger » ou « -- --rejoindre 192.168.1.20 », « --pseudo Nom ».
 	var ip := arguments.find("--pseudo")
@@ -279,6 +290,18 @@ func _creer_interface() -> void:
 	interface.chat = _chat
 	interface.reseau = _reseau
 	add_child(interface)
+
+
+## Cinématique d'ouverture : le papillon doré, puis le joueur assis sur un banc de la place.
+func _lancer_intro() -> void:
+	var intro := Intro.new()
+	intro.name = "Intro"
+	intro.joueur = _joueur
+	intro.place = _place
+	intro.chat = _chat
+	intro.environnement = _env
+	intro.interface = get_node("Interface") as CanvasLayer
+	add_child(intro)
 
 
 ## Quelques grands nuages violets (modèle importé) très loin, au-dessus des montagnes, éclairés par le couchant.

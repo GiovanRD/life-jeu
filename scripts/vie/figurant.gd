@@ -19,7 +19,7 @@ const DISTANCE_SOMMEIL := 90.0
 
 ## Hauteur du modèle à l'échelle 1 (mesurée par outils/mesurer_figurants.gd) : sert à la mise à l'échelle.
 const HAUTEUR_BRUTE := {
-	"alpaga": 5.41, "ane": 3.98, "biche": 4.28, "cerf": 5.46, "chat_tigre": 1.87, "cheval_blanc": 4.86,
+	"alpaga": 5.41, "ane": 3.98, "biche": 4.28, "cerf": 5.46, "chat_tigre": 1.87, "cheval_blanc": 4.86, "cheval": 4.86,
 	"chien_husky": 3.21, "chien_shiba": 3.10, "mouton": 4.36, "pigeon": 1.80, "poule": 1.24,
 	"poussin": 1.04, "renard": 2.72, "vache": 4.59,
 	"fermier": 1.86, "herboriste": 2.05, "mage": 3.08, "noble": 1.90, "villageois": 1.83,

@@ -454,7 +454,7 @@ const ANIMS_GENS := {"marche": ["Walk"], "repos": ["Idle", "Idle_Neutral", "Inte
 func _faune() -> void:
 	for i in 2:
 		var p := _l(_hasard.randf_range(-40, 40), 0, _hasard.randf_range(60, 90))
-		var f := _figurant(ANIMAUX + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, p)
+		var f := _figurant(ANIMAUX + "cheval.scn", 2.25, Figurant.Genre.CALME, p)
 		f.rayon = 18.0
 		f.pauses = Vector2(6, 14)
 		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}

@@ -73,9 +73,50 @@ func _placer_boutons() -> void:
 		}
 		if texte_action != "":
 			_boutons["action"] = {"centre": Vector2(t.x - 128, t.y - 248), "rayon": 44.0, "texte": texte_action}
+		if _combat_affiche:
+			# En garde : les boutons de combat prennent la place (le saut reste, plus petit).
+			_boutons.erase("vue")
+			_boutons.erase("action")
+			_boutons["attaque"] = {"centre": Vector2(t.x - 115, t.y - 120), "rayon": 58.0, "texte": "Attaque"}
+			_boutons["roulade"] = {"centre": Vector2(t.x - 250, t.y - 72), "rayon": 40.0, "texte": "Roulade"}
+			_boutons["parade"] = {"centre": Vector2(t.x - 238, t.y - 190), "rayon": 40.0, "texte": "Parade"}
+			_boutons["sauter"] = {"centre": Vector2(t.x - 92, t.y - 262), "rayon": 34.0, "texte": "Saut"}
+			_boutons["special"] = {"centre": Vector2(t.x - 362, t.y - 110), "rayon": 38.0, "texte": _texte_special()}
+			_boutons["cible"] = {"centre": Vector2(t.x - 205, t.y - 300), "rayon": 30.0, "texte": "Cible"}
+			_boutons["choix_special"] = {"centre": Vector2(t.x - 425, t.y - 185), "rayon": 26.0, "texte": "Choix"}
 	_centre_joystick = _centre_joystick_repos()
 	_position_manette = _centre_joystick
 	queue_redraw()
+
+
+var _combat_affiche := false
+var _minuterie_combat := 0.0
+
+
+## Les boutons de combat apparaissent quand le joueur est en garde (monstre proche).
+func _process(delta: float) -> void:
+	_minuterie_combat -= delta
+	if _minuterie_combat > 0.0:
+		return
+	_minuterie_combat = 0.25
+	var garde := mode == "jeu" and joueur != null and joueur.combat != null and joueur.combat.en_garde
+	if garde != _combat_affiche:
+		_combat_affiche = garde
+		_placer_boutons()
+	elif garde and _boutons.has("special") and _boutons["special"]["texte"] != _texte_special():
+		_boutons["special"]["texte"] = _texte_special()
+		queue_redraw()
+
+
+func _texte_special() -> String:
+	if joueur == null or joueur.combat == null:
+		return "Spécial"
+	var nom := joueur.combat.nom_special_choisie()
+	if nom == "":
+		return "Niv. 2"
+	var id: String = CombatJoueur.SPECIALES[joueur.combat.special_choisie]["id"]
+	var reste: float = joueur.combat.recharges.get(id, 0.0)
+	return "%ds" % ceili(reste) if reste > 0.0 else nom.get_slice(" ", 0)
 
 
 func _centre_joystick_repos() -> Vector2:
@@ -174,6 +215,21 @@ func _appuyer(nom: String) -> void:
 		"monter", "descendre":
 			if pilote:
 				pilote.vertical = 1.0 if nom == "monter" else -1.0
+		"attaque":
+			Input.action_press("attaquer")
+		"parade":
+			Input.action_press("parer")
+		"roulade":
+			Input.action_press("rouler")
+		"special":
+			if joueur:
+				joueur.combat.lancer_special(joueur.combat.special_choisie)
+		"choix_special":
+			if joueur:
+				joueur.combat.changer_special()
+		"cible":
+			if joueur:
+				joueur.combat.basculer_cible()
 		_:
 			bouton_appuye.emit(nom)
 
@@ -181,6 +237,8 @@ func _appuyer(nom: String) -> void:
 func _relacher(nom: String) -> void:
 	if nom == "sauter":
 		Input.action_release("sauter")
+	elif nom in ["attaque", "parade", "roulade"]:
+		Input.action_release({"attaque": "attaquer", "parade": "parer", "roulade": "rouler"}[nom])
 	elif nom in ["monter", "descendre"] and pilote:
 		pilote.vertical = 0.0
 

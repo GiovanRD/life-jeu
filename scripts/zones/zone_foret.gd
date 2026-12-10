@@ -506,7 +506,7 @@ func _faune() -> void:
 	var places := [[Vector2(-312, 18), Color(0.62, 0.42, 0.28)], [Vector2(-318, 24), Color.WHITE],
 			[Relief.LUCIOLES_BAS - vers_pont * 16.0 + vers_pont.orthogonal() * 8.0, Color(0.35, 0.3, 0.32)]]
 	for place: Array in places:
-		var c := _figurant(ANIMAUX + "cheval_blanc.glb", 2.25, Figurant.Genre.CALME, _v(place[0], 0.0))
+		var c := _figurant(ANIMAUX + "cheval.scn", 2.25, Figurant.Genre.CALME, _v(place[0], 0.0))
 		c.rayon = 4.0
 		c.pauses = Vector2(8, 16)
 		c.teinte = place[1]

@@ -18,6 +18,7 @@ var _panneau_photo: Control
 var _bandeau_poses: ScrollContainer
 var _colonne: VBoxContainer
 var _bouton_chat: Button
+var _bouton_compagnon: Button
 var _etiquette_ips: Label
 var _aide: Label
 var _flash: ColorRect
@@ -40,7 +41,7 @@ func _ready() -> void:
 
 	_etiquette_ips = _label(Vector2(16, 12), 16)
 	_aide = _label(Vector2(16, 40), 13)
-	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · E = monter/descendre de cheval · M = carte · P = photo · J = jouer à plusieurs"
+	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · E = monter/descendre de cheval · C = compagnon · M = carte · P = photo · J = jouer à plusieurs\nCombat : F = attaque (maintenir = coup lourd) · G = parade · G+F = coup de bouclier · Ctrl = roulade · Tab = cible · R = spéciale (T = changer, 1-4)"
 
 	carte = Carte.new()
 	carte.joueur = joueur
@@ -111,6 +112,21 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if _en_photo:
 				prendre_photo()
+		KEY_C:
+			if not _reseau_ouvert():
+				changer_compagnon()
+
+
+## Passe au compagnon suivant (chat ailé, serpent ailé) ; le choix est gardé pour les prochaines parties.
+func changer_compagnon() -> void:
+	var especes := Chat.ESPECES.keys()
+	chat.espece = especes[(especes.find(chat.espece) + 1) % especes.size()]
+	_bouton_compagnon.text = "Compagnon : " + String(Chat.ESPECES[chat.espece]["nom"])
+	_message.text = "Ton compagnon : " + String(Chat.ESPECES[chat.espece]["nom"]).to_lower() + " ailé"
+	_message.modulate.a = 1.0
+	var t := create_tween()
+	t.tween_interval(1.8)
+	t.tween_property(_message, "modulate:a", 0.0, 0.6)
 
 
 func _input(e: InputEvent) -> void:
@@ -317,7 +333,7 @@ func _choisir_pose(nom: String) -> void:
 		chat.attache = place
 	else:
 		chat.attache = "assis_cote" if _chat_visible else "cache"
-	_bouton_chat.text = "Chat : présent" if _chat_visible else "Chat : caché"
+	_bouton_chat.text = "Compagnon : présent" if _chat_visible else "Compagnon : caché"
 
 
 func _basculer_chat() -> void:
@@ -325,7 +341,7 @@ func _basculer_chat() -> void:
 	if not _chat_visible and joueur.pose in Joueur.POSES_CHAT:
 		joueur.prendre_pose("")
 	chat.attache = "assis_cote" if _chat_visible else "cache"
-	_bouton_chat.text = "Chat : présent" if _chat_visible else "Chat : caché"
+	_bouton_chat.text = "Compagnon : présent" if _chat_visible else "Compagnon : caché"
 
 
 ## Le personnage se tourne vers l'objectif.
@@ -404,8 +420,10 @@ func _construire_panneau_photo() -> void:
 	_colonne.position = Vector2(10, 76)
 	_panneau_photo.add_child(_colonne)
 	_colonne.add_child(_bouton("Quitter", fermer_photo, Color("7a2f3f")))
-	_bouton_chat = _bouton("Chat : présent", _basculer_chat, Color("a2457a"))
+	_bouton_chat = _bouton("Compagnon : présent", _basculer_chat, Color("a2457a"))
 	_colonne.add_child(_bouton_chat)
+	_bouton_compagnon = _bouton("Compagnon : " + String(Chat.ESPECES[chat.espece]["nom"]), changer_compagnon, Color("a2457a"))
+	_colonne.add_child(_bouton_compagnon)
 	_colonne.add_child(_bouton("Face à moi", _face_objectif, Color("5b2d8a")))
 	var zoom := HBoxContainer.new()
 	zoom.add_theme_constant_override("separation", 6)

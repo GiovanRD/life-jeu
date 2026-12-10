@@ -37,6 +37,10 @@ var fragment: Node3D
 var _hauteur_fragment := 6.4
 var _hauteur_jet := 5.3
 var _centre_monument := Vector3(0, T + 20, Z_MONUMENT + 6)
+## Pointe de la flèche du monument (repère de la place) : le papillon de l'intro s'y pose.
+var sommet_monument := Vector3(0, T + 44.2, Z_MONUMENT + 2)
+## Bancs autour de la fontaine (repère de la place) : +Z de la base = devant le banc.
+var bancs: Array[Transform3D] = []
 
 
 func construire() -> void:
@@ -73,6 +77,15 @@ func _cathedrale() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var t := m.get_aabb().size * s
 	_centre_monument = Vector3(0, T + t.y * 0.6, Z_CATHEDRALE + t.z * 0.5 + 2.0)
+	# Pointe de la flèche : le point le plus haut du modèle.
+	var boite := m.get_aabb()
+	var decal := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
+	var haut := -INF
+	for surface in m.get_surface_count():
+		for p: Vector3 in m.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+			if p.y > haut:
+				haut = p.y
+				sommet_monument = pied + (p - decal) * s
 	# On ne peut pas entrer : un volume solide sous le bâtiment.
 	_boite_solide(Vector3(t.x * 0.62, t.y * 0.5, t.z * 0.85), Transform3D(Basis(), pied + Vector3(0, t.y * 0.25, 0)))
 	_boite_solide(Vector3(t.x * 0.92, t.y * 0.2, t.z * 0.7), Transform3D(Basis(), pied + Vector3(0, t.y * 0.1, 0)))
@@ -143,6 +156,7 @@ func _fontaine() -> void:
 		var p := f + Vector3(cos(a), 0, sin(a)) * 11.5
 		var vers := (f - p).normalized()
 		_banc(p, _ry(atan2(vers.x, vers.z)))
+		bancs.append(Transform3D(_ry(atan2(vers.x, vers.z)), p))
 
 
 ## Fontaine importée : bassin à trois vasques ; on y ajoute l'eau animée, les collisions et le jet.
