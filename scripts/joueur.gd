@@ -732,7 +732,12 @@ func _construire_camera() -> void:
 	_pivot_tangage.rotation.x = -0.3
 	_pivot_lacet.add_child(_pivot_tangage)
 
+	# Le joueur bute sur la limite de la zone jouable (voir Paysage) ; la caméra, elle, la traverse
+	# (le bras ne regarde que la couche 1).
+	collision_mask = 1 | Paysage.COUCHE_LIMITE
+
 	_bras = SpringArm3D.new()
+	_bras.collision_mask = 1
 	_bras.spring_length = DISTANCE_CAMERA
 	_bras.margin = 0.2
 	_bras.shape = SphereShape3D.new()
@@ -743,6 +748,6 @@ func _construire_camera() -> void:
 
 	camera = Camera3D.new()
 	camera.fov = 70.0
-	camera.far = 3000.0
+	camera.far = 3200.0     # jusqu'aux montagnes lointaines (voir Paysage)
 	_bras.add_child(camera)
 	camera.make_current()

@@ -8,8 +8,10 @@ class_name Relief
 ## Repères (en mètres) : la Cité est au centre, -Z = nord, -X = ouest. La carte de la fiche projet
 ## place la Forêt des Murmures à l'ouest et les Jardins du Crépuscule au nord-ouest.
 ##
-## Le royaume est un archipel d'îles flottantes dans le ciel : une île par lieu (Cité, Forêt, Jardins),
-## reliées par des ponts. Hors des îles, il n'y a pas de sol (trous dans le terrain).
+## Le royaume est d'un seul tenant : trois régions (Cité, Forêt, Jardins) posées dans un même paysage.
+## Entre elles, des vallées (la rivière sous le Pont des Arches, le ravin sous le Pont des Lucioles) et la
+## falaise du plateau des Jardins. Tout autour, des collines boisées puis des montagnes ferment
+## l'horizon ; une limite invisible, au pied des montagnes, garde le joueur dans la zone jouable.
 
 const CITE_PLAT := 150.0                 # zone plate de la Cité (remparts à ±100 m, coins à 141 m)
 
@@ -26,28 +28,33 @@ const MARE_RAYON := 16.0
 const RUISSEAU := [Vector2(-640, -228), Vector2(-622, -150), Vector2(-600, -60), Vector2(-604, 40),
 		Vector2(-560, 120), Vector2(-490, 170), Vector2(-420, 230)]
 
-# Jardins du Crépuscule (chapitre 5) : un plateau surélevé.
+# Jardins du Crépuscule (chapitre 5) : un plateau perché sur une falaise.
 const JARDINS := Vector2(-380, -400)
 const JARDINS_Y := 32.0
 const JARDINS_RAYON := 150.0
 
-# Escalier du Crépuscule (passage f) : de la Cité au bord de l'île des Jardins (dans l'axe de son centre).
+# Escalier du Crépuscule (passage f) : de la Cité au bord du plateau des Jardins (dans l'axe de son centre).
 const ESCALIER_BAS := Vector2(-110, -150)
 const ESCALIER_HAUT := Vector2(-253.8, -283.2)
 
-# Pont des Lucioles : de la Forêt (au sol) au bord de l'île des Jardins, 32 m plus haut.
+# Pont des Lucioles : de la Forêt (au sol) au bord du plateau des Jardins, 32 m plus haut.
 const LUCIOLES_BAS := Vector2(-479.3, -168.4)
 const LUCIOLES_HAUT := Vector2(-446.2, -245.6)
 const LARGEUR_LUCIOLES := 6.0
 
-# Les îles : centre, rayon moyen, irrégularité du bord, profondeur du dessous (pointe), forme du bord.
-const ILES := {
-	"cite": {"centre": Vector2(0, 0), "rayon": 206.0, "bord": 7.0, "profondeur": 125.0, "phase": 0.3},
-	"foret": {"centre": FORET, "rayon": 298.0, "bord": 11.0, "profondeur": 170.0, "phase": 1.7},
-	"jardins": {"centre": JARDINS, "rayon": 184.0, "bord": 5.0, "profondeur": 115.0, "phase": 4.1},
+# L'emprise des régions : centre, rayon moyen, irrégularité du bord, forme du bord.
+const REGIONS := {
+	"cite": {"centre": Vector2(0, 0), "rayon": 206.0, "bord": 7.0, "phase": 0.3},
+	"foret": {"centre": FORET, "rayon": 298.0, "bord": 11.0, "phase": 1.7},
+	"jardins": {"centre": JARDINS, "rayon": 184.0, "bord": 5.0, "phase": 4.1},
 }
-## La Forêt s'arrête à cette distance du centre des Jardins (un vide sépare les deux îles).
+## La Forêt s'arrête à cette distance du centre des Jardins (le ravin au pied de la falaise).
 const ECART_JARDINS := 207.0
+
+## Limite de la zone jouable : à cette distance au-delà du bord des régions (et des passages).
+const LIMITE := 46.0
+## Hauteur des montagnes qui ferment l'horizon.
+const MONTAGNES := 230.0
 
 # Rivière qui sépare la Cité des régions de l'ouest.
 const RIVIERE_FOND := -16.0
@@ -61,6 +68,7 @@ const ROUTES := [
 
 static var _collines: FastNoiseLite
 static var _douce: FastNoiseLite
+static var _cretes: FastNoiseLite
 
 
 ## À appeler une fois sur le fil principal avant toute construction en arrière-plan.
@@ -69,51 +77,91 @@ static func preparer() -> void:
 		return
 	_collines = FastNoiseLite.new()
 	_collines.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_collines.frequency = 0.0012
-	_collines.fractal_octaves = 5
+	_collines.frequency = 0.0035
+	_collines.fractal_octaves = 4
 	_collines.seed = 1
 	_douce = FastNoiseLite.new()
 	_douce.frequency = 0.008
 	_douce.fractal_octaves = 3
 	_douce.seed = 7
+	_cretes = FastNoiseLite.new()
+	_cretes.frequency = 0.004
+	_cretes.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_cretes.fractal_octaves = 5
+	_cretes.seed = 3
 
 
 static func hauteur(x: float, z: float) -> float:
 	preparer()
 	var p := Vector2(x, z)
-	var nom := ile(x, z, -4.0)   # un peu au-delà du bord, pour que le bord du terrain soit régulier
 
-	# Jardins : toute l'île est un plateau à 32 m.
-	if nom == "jardins":
-		return JARDINS_Y + _douce.get_noise_2d(x, z)
+	# Le paysage entre et autour des régions : collines douces, puis montagnes au-delà de la limite.
+	var d := distance_hors_jeu(x, z)
+	var colline := (_collines.get_noise_2d(x, z) * 0.5 + 0.5)
+	var h := colline * 12.0 * smoothstep(0.0, LIMITE, d)
+	if d > LIMITE * 0.6:
+		var crete := clampf(_cretes.get_noise_2d(x, z) * 0.5 + 0.5, 0.0, 1.0)
+		h += MONTAGNES * smoothstep(LIMITE * 0.6, LIMITE + 260.0, d) * (0.45 + 0.55 * crete)
 
-	var h := 0.0
-	if nom == "foret":
-		# Sous-bois presque plat, lit du ruisseau et mare.
-		h = _douce.get_noise_2d(x, z) * 3.0
-		h -= 1.3 * (1.0 - smoothstep(1.5, 4.5, _distance_polyligne(p, RUISSEAU)))
-		h -= 1.6 * (1.0 - smoothstep(MARE_RAYON - 4.0, MARE_RAYON + 3.0, p.distance_to(MARE)))
-		# Pied du Pont des Lucioles, à niveau.
+	# Cité : à plat autour de la ville, légèrement vallonnée vers le bord.
+	var k := _poids("cite", p, 14.0)
+	if k > 0.0:
+		var hc := _douce.get_noise_2d(x, z) * 4.0 * smoothstep(CITE_PLAT, 200.0, p.length())
+		hc = lerpf(0.0, hc, smoothstep(8.0, 35.0, distance_routes(x, z)))
+		h = lerpf(h, hc, k)
+
+	# Forêt : sous-bois presque plat, lit du ruisseau et mare, pied du Pont des Lucioles à niveau.
+	k = _poids("foret", p, 14.0)
+	if k > 0.0:
+		var hf := _douce.get_noise_2d(x, z) * 3.0
+		hf -= 1.3 * (1.0 - smoothstep(1.5, 4.5, _distance_polyligne(p, RUISSEAU)))
+		hf -= 1.6 * (1.0 - smoothstep(MARE_RAYON - 4.0, MARE_RAYON + 3.0, p.distance_to(MARE)))
 		var vers := (LUCIOLES_HAUT - LUCIOLES_BAS).normalized()
-		var dl := _distance_segment(p, LUCIOLES_BAS - vers * 14.0, LUCIOLES_BAS + vers * 60.0)
-		h = lerpf(0.0, h, smoothstep(5.0, 20.0, dl))
-	else:
-		# Cité (et vide alentour) : collines (±60 m), aplanies autour de la Cité.
-		h = _collines.get_noise_2d(x + 1024.0, z + 1024.0) * 60.0
-		h *= smoothstep(CITE_PLAT, CITE_PLAT * 4.0, p.length())
-		h = lerpf(0.0, h, smoothstep(8.0, 35.0, distance_routes(x, z)))
+		var dl := _distance_segment(p, LUCIOLES_BAS - vers * 14.0, LUCIOLES_BAS + vers * 6.0)
+		hf = lerpf(0.0, hf, smoothstep(5.0, 20.0, dl))
+		h = lerpf(h, hf, k)
 
-	# Têtes du Pont des Arches, à niveau.
-	var d := _distance_segment(p, PONT_EST + Vector2(25, 0), PONT_OUEST - Vector2(25, 0))
-	return lerpf(0.0, h, smoothstep(8.0, 35.0, d))
+	# Jardins : plateau à 32 m, bordé d'une falaise (bord net, la roche apparaît sur la pente).
+	k = _poids("jardins", p, 5.0, 9.0)
+	if k > 0.0:
+		h = lerpf(h, JARDINS_Y + _douce.get_noise_2d(x, z), k)
+
+	# Têtes du Pont des Arches à niveau, puis la gorge de la rivière en dessous.
+	var dp := _distance_segment(p, PONT_EST + Vector2(25, 0), PONT_OUEST - Vector2(25, 0))
+	h = lerpf(0.0, h, smoothstep(8.0, 35.0, dp))
+	var gorge := 1.0 - smoothstep(12.0, 55.0, absf(x - riviere_x(z)))
+	if gorge > 0.0:
+		h = lerpf(h, RIVIERE_FOND, gorge * (1.0 - _poids("jardins", p, 5.0, 9.0)))
+
+	# Sous l'Escalier du Crépuscule et le Pont des Lucioles : le sol reste sous le tablier.
+	h = minf(h, _plafond(p, ESCALIER_BAS, ESCALIER_HAUT, 6.0, 12.0))
+	h = minf(h, _plafond(p, LUCIOLES_BAS, LUCIOLES_HAUT, 0.0, 6.0))
+	return h
 
 
-# ---------------------------------------------------------------- îles flottantes
+## Poids (0 à 1) de la région `nom` au point p : 1 à l'intérieur, 0 au-delà de `fondu` m hors du bord.
+static func _poids(nom: String, p: Vector2, fondu: float, dedans := -1.0) -> float:
+	var e := exces(nom, p)
+	return 1.0 - smoothstep(-(fondu if dedans < 0.0 else dedans), fondu, e)
 
-## Rayon du bord de l'île `nom` dans la direction `angle` (radians, atan2(z, x) depuis son centre).
-## Le bord ondule doucement ; au départ des ponts, il est calé pour que le pont arrive juste au bord.
-static func rayon_ile(nom: String, angle: float) -> float:
-	var donnees: Dictionary = ILES[nom]
+
+## Hauteur maximale du sol sous une rampe qui monte de 0 (en a) à JARDINS_Y (en b), `debut` et `fin`
+## mètres plats à ses deux bouts.
+static func _plafond(p: Vector2, a: Vector2, b: Vector2, debut: float, fin: float) -> float:
+	var e := _projection(p, a, b)
+	if e.x < -0.05 or e.x > 1.05 or e.y > 40.0:
+		return INF
+	var L := a.distance_to(b)
+	var y := JARDINS_Y * clampf((e.x * L - debut) / (L - debut - fin), 0.0, 1.0)
+	return y - 2.5 + smoothstep(7.0, 30.0, e.y) * 400.0
+
+
+# ---------------------------------------------------------------- régions et limite
+
+## Rayon du bord de la région `nom` dans la direction `angle` (radians, atan2(z, x) depuis son centre).
+## Le bord ondule doucement ; au départ des passages, il est calé pour que le passage arrive au bord.
+static func rayon_region(nom: String, angle: float) -> float:
+	var donnees: Dictionary = REGIONS[nom]
 	var ph: float = donnees["phase"]
 	var r: float = donnees["rayon"] + donnees["bord"] * (0.55 * sin(3.0 * angle + ph) + 0.3 * sin(7.0 * angle + ph * 2.3)
 			+ 0.15 * sin(13.0 * angle + ph * 4.1))
@@ -142,21 +190,35 @@ static func _encoche(r: float, angle: float, centre: Vector2, p: Vector2, voulu:
 	return lerpf(r, voulu, k)
 
 
-## Nom de l'île sous (x, z), ou "" au-dessus du vide. `marge` > 0 : à au moins `marge` m du bord.
-static func ile(x: float, z: float, marge := 0.0) -> String:
+## Distance (m) de p au bord de la région `nom` : négative à l'intérieur.
+static func exces(nom: String, p: Vector2) -> float:
+	var c: Vector2 = REGIONS[nom]["centre"]
+	var d := p.distance_to(c)
+	if d > REGIONS[nom]["rayon"] + REGIONS[nom]["bord"] + 400.0:
+		return d - REGIONS[nom]["rayon"]
+	return d - rayon_region(nom, (p - c).angle())
+
+
+## Nom de la région sous (x, z), ou "" entre les régions. `marge` > 0 : à au moins `marge` m du bord.
+static func region(x: float, z: float, marge := 0.0) -> String:
 	var p := Vector2(x, z)
-	for nom: String in ILES:
-		var c: Vector2 = ILES[nom]["centre"]
-		var d := p.distance_to(c)
-		if d > ILES[nom]["rayon"] + ILES[nom]["bord"] - marge + 1.0:
-			continue
-		if d < rayon_ile(nom, (p - c).angle()) - marge:
+	for nom: String in REGIONS:
+		if exces(nom, p) < -marge:
 			return nom
 	return ""
 
 
-static func sur_ile(x: float, z: float, marge := 0.0) -> bool:
-	return ile(x, z, marge) != ""
+static func dans_region(x: float, z: float, marge := 0.0) -> bool:
+	return region(x, z, marge) != ""
+
+
+## Distance de (x, z) à la zone jouable (régions et passages) : 0 ou moins à l'intérieur.
+static func distance_hors_jeu(x: float, z: float) -> float:
+	var p := Vector2(x, z)
+	var d := distance_ponts(x, z) - 12.0
+	for nom: String in REGIONS:
+		d = minf(d, exces(nom, p))
+	return d
 
 
 ## Distance de (x, z) à l'axe d'un des ponts (Pont des Arches, Escalier, Pont des Lucioles).
@@ -166,31 +228,14 @@ static func distance_ponts(x: float, z: float) -> float:
 			_distance_segment(p, LUCIOLES_BAS, LUCIOLES_HAUT))
 
 
-## Hauteur (approchée, à ±2 m) du tablier du pont qui passe au-dessus de (x, z), ou NAN s'il n'y en a pas.
-static func hauteur_pont(x: float, z: float, demi_largeur := 4.0) -> float:
-	var p := Vector2(x, z)
-	if _distance_segment(p, PONT_EST, PONT_OUEST) < demi_largeur:
-		return PONT_Y
-	var e := _projection(p, ESCALIER_BAS, ESCALIER_HAUT)
-	if e.y < demi_largeur and e.x > -0.02 and e.x < 1.02:
-		var L := ESCALIER_BAS.distance_to(ESCALIER_HAUT)
-		return JARDINS_Y * clampf((e.x * L - 6.0) / (L - 12.0), 0.0, 1.0)
-	var l := _projection(p, LUCIOLES_BAS, LUCIOLES_HAUT)
-	if l.y < demi_largeur and l.x > -0.02 and l.x < 1.02:
-		var L := LUCIOLES_BAS.distance_to(LUCIOLES_HAUT)
-		return JARDINS_Y * clampf(l.x * L / (L - 6.0), 0.0, 1.0)
-	return NAN
-
-
-## Contour d'une île : `n` points de son bord (en tournant), à `retrait` m à l'intérieur.
-static func contour_ile(nom: String, n: int, retrait := 0.0) -> PackedVector2Array:
-	var c: Vector2 = ILES[nom]["centre"]
+## Contour d'une région : `n` points de son bord (en tournant), à `retrait` m à l'intérieur.
+static func contour_region(nom: String, n: int, retrait := 0.0) -> PackedVector2Array:
+	var c: Vector2 = REGIONS[nom]["centre"]
 	var points := PackedVector2Array()
 	for i in n:
 		var a := TAU * i / n
-		points.append(c + Vector2(cos(a), sin(a)) * (rayon_ile(nom, a) - retrait))
+		points.append(c + Vector2(cos(a), sin(a)) * (rayon_region(nom, a) - retrait))
 	return points
-
 
 ## Position (x) du milieu de la rivière à la hauteur z : elle serpente du nord au sud.
 static func riviere_x(z: float) -> float:

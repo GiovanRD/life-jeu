@@ -125,10 +125,10 @@ func _creer_ambiance() -> void:
 	ciel.sky_top_color = Color("3b2a78")
 	ciel.sky_horizon_color = Color("f2a46b")
 	ciel.sky_curve = 0.12
-	# Sous l'horizon, le ciel continue (on est sur des îles flottantes) : rose puis violet.
-	ciel.ground_horizon_color = Color("e7a28a")
-	ciel.ground_bottom_color = Color("6a4f9e")
-	ciel.ground_curve = 0.2
+	# Sous l'horizon (rarement visible : montagnes et brume le cachent), une terre sombre embrumée.
+	ciel.ground_horizon_color = Color("b98fa6")
+	ciel.ground_bottom_color = Color("3d3050")
+	ciel.ground_curve = 0.08
 	ciel.sun_angle_max = 12.0
 	ciel.sun_curve = 0.08
 
@@ -159,13 +159,14 @@ func _creer_ambiance() -> void:
 		env.glow_hdr_threshold = 1.0
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 		env.fog_enabled = true
+		# Perspective atmosphérique : les plans lointains (collines, montagnes) s'estompent par couches.
 		env.fog_light_color = Color("c393c4")
-		env.fog_density = 0.0016
+		env.fog_density = 0.0022
 		env.fog_sun_scatter = 0.45
-		env.fog_aerial_perspective = 0.5
-		# Brume plus dense vers le bas : le vide sous les îles se fond dans une brume violette.
-		env.fog_height = -60.0
-		env.fog_height_density = 0.008
+		env.fog_aerial_perspective = 0.6
+		# Brume qui s'accumule dans les creux : la gorge de la rivière et le ravin sous les Jardins.
+		env.fog_height = -4.0
+		env.fog_height_density = 0.03
 		env.adjustment_saturation = 1.18
 		env.adjustment_contrast = 1.06
 
@@ -183,8 +184,11 @@ func _creer_ambiance() -> void:
 	soleil.rotation_degrees = Vector3(-25, -56, 0)
 	soleil.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	soleil.shadow_enabled = etape >= 3
-	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	soleil.directional_shadow_max_distance = 140.0
+	# Deux tranches d'ombres jusqu'à 110 m : assez pour le personnage et ce qui l'entoure, deux fois
+	# moins coûteux sur téléphone que quatre tranches (au-delà, la brume prend le relais).
+	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	soleil.directional_shadow_max_distance = 110.0
+	soleil.directional_shadow_fade_start = 0.75
 	soleil.shadow_blur = 1.5
 	soleil.shadow_normal_bias = 1.2
 	add_child(soleil)
@@ -230,12 +234,11 @@ func _creer_passages_et_regions() -> void:
 	passages.construire()
 	add_child(passages)
 
-	# Le dessous des îles flottantes, leurs papillons porteurs, les murets du bord, les îlots lointains.
-	var iles := Iles.new()
-	iles.name = "Iles"
-	iles.etape = etape
-	iles.construire()
-	add_child(iles)
+	# Les collines boisées autour des régions, les montagnes lointaines et la limite de la zone jouable :
+	# construits sur un autre cœur du processeur (le joueur démarre au centre de la Cité, loin de la
+	# limite), puis ajoutés à la scène.
+	var tache := WorkerThreadPool.add_task(_construire_paysage, false, "Paysage")
+	_tache_paysage = tache
 
 	var zones := GestionZones.new()
 	zones.name = "Regions"
@@ -244,6 +247,28 @@ func _creer_passages_et_regions() -> void:
 	zones.environnement = _env
 	zones.cite = _place
 	add_child(zones)
+
+
+var _tache_paysage := -1
+
+
+func _construire_paysage() -> void:
+	var paysage := Paysage.new()
+	paysage.name = "Paysage"
+	paysage.etape = etape
+	paysage.construire()
+	_paysage_pret.call_deferred(paysage)
+
+
+func _paysage_pret(paysage: Paysage) -> void:
+	WorkerThreadPool.wait_for_task_completion(_tache_paysage)
+	_tache_paysage = -1
+	add_child(paysage)
+
+
+func _exit_tree() -> void:
+	if _tache_paysage != -1:
+		WorkerThreadPool.wait_for_task_completion(_tache_paysage)
 
 
 ## Commandes tactiles, boutons Carte et Photo, carte et mode photo (voir interface.gd).
@@ -256,7 +281,7 @@ func _creer_interface() -> void:
 	add_child(interface)
 
 
-## Quelques grands nuages violets (modèle importé) très loin, au-dessus des collines, éclairés par le couchant.
+## Quelques grands nuages violets (modèle importé) très loin, au-dessus des montagnes, éclairés par le couchant.
 func _creer_nuages() -> void:
 	var m := Batisseur.maillage_modele("res://modeles/nature/nuages.glb")
 	if m == null:
@@ -273,14 +298,14 @@ func _creer_nuages() -> void:
 	hasard.seed = 11
 	for i in 7:
 		var angle := TAU * i / 7.0 + hasard.randf_range(-0.3, 0.3)
-		var distance := hasard.randf_range(900.0, 1300.0)
+		var distance := hasard.randf_range(1300.0, 1900.0)
 		var nuage := MeshInstance3D.new()
 		nuage.mesh = m
 		nuage.material_override = mat
 		nuage.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var s := hasard.randf_range(160.0, 260.0)
 		nuage.transform = Transform3D(Basis(Vector3.UP, angle + PI * 0.5).scaled(Vector3.ONE * s),
-				Vector3(cos(angle) * distance, hasard.randf_range(160.0, 260.0), sin(angle) * distance))
+				Vector3(cos(angle) * distance, hasard.randf_range(380.0, 520.0), sin(angle) * distance))
 		add_child(nuage)
 
 

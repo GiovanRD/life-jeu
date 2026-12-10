@@ -158,42 +158,36 @@ func _dessiner_cite() -> void:
 
 
 func _dessiner_royaume() -> void:
-	# Le ciel : les îles flottent au-dessus des nuages (fond calculé une fois : îles et nuages).
+	# Relief (calculé une fois) : vallées claires, collines plus foncées, montagnes hors de la zone
+	# jouable grisées, rivière en bleu.
 	if _fond_royaume == null:
 		var n := 140
 		var img := Image.create_empty(n, n, false, Image.FORMAT_RGB8)
-		var bruit := FastNoiseLite.new()
-		bruit.frequency = 0.004
 		for j in n:
 			for i in n:
 				var x := _centre_monde.x - _demi + (i + 0.5) * 2.0 * _demi / n
 				var z := _centre_monde.y - _demi + (j + 0.5) * 2.0 * _demi / n
-				if Relief.sur_ile(x, z):
-					var h := Relief.hauteur(x, z)
-					var t := clampf((h + 20.0) / 80.0, 0.0, 1.0)
-					img.set_pixel(i, j, Color("e8dcbc").lerp(Color("b4a283"), t))
-				else:
-					img.set_pixel(i, j, Color("cdb8df").lerp(Color("f1dfe9"), 0.5 + 0.5 * bruit.get_noise_2d(x, z)))
+				var h := Relief.hauteur(x, z)
+				var t := clampf((h + 20.0) / 80.0, 0.0, 1.0)
+				var c := Color("e8dcbc").lerp(Color("b4a283"), t)
+				if Relief.distance_hors_jeu(x, z) > Relief.LIMITE:
+					c = Color("a99a95").lerp(Color("7d6f78"), clampf(h / Relief.MONTAGNES, 0.0, 1.0))
+				if h < Relief.RIVIERE_EAU + 0.5:
+					c = Color("a9cfe0")
+				img.set_pixel(i, j, c)
 		_fond_royaume = ImageTexture.create_from_image(img)
 	draw_texture_rect(_fond_royaume, _cadre, false)
-	# Bord des îles.
-	for nom: String in Relief.ILES:
-		var bord := PackedVector2Array()
-		for p in Relief.contour_ile(nom, 90):
-			bord.append(_vers_ecran(p))
-		bord.append(bord[0])
-		draw_polyline(bord, Color("7d6a8a"), 2.0)
 	# Forêt, mare et ruisseau.
 	var foret := PackedVector2Array()
-	for p in Relief.contour_ile("foret", 90, 8.0):
+	for p in Relief.contour_region("foret", 90, 8.0):
 		foret.append(_vers_ecran(p))
 	draw_colored_polygon(foret, Color(0.42, 0.6, 0.35, 0.75))
 	for i in Relief.RUISSEAU.size() - 1:
 		draw_line(_vers_ecran(Relief.RUISSEAU[i]), _vers_ecran(Relief.RUISSEAU[i + 1]), Color("6fb2d8"), 3.0)
 	draw_circle(_vers_ecran(Relief.MARE), _longueur(Relief.MARE_RAYON), Color("6fb2d8"))
-	# Île des Jardins.
+	# Plateau des Jardins, et sa falaise.
 	var jardins := PackedVector2Array()
-	for p in Relief.contour_ile("jardins", 90, 8.0):
+	for p in Relief.contour_region("jardins", 90, 8.0):
 		jardins.append(_vers_ecran(p))
 	draw_colored_polygon(jardins, Color(0.93, 0.62, 0.74, 0.75))
 	# Cité.

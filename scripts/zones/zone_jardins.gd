@@ -348,7 +348,7 @@ const ORANGE := Color("f0a062")
 
 ## Vrai si on peut planter en p : ni sur le palais, ni sur l'allée, le bassin ou l'arrivée de l'escalier.
 func _plantable(p: Vector2, marge := 0.0) -> bool:
-	if not Relief.sur_ile(p.x, p.y, 6.0):
+	if not Relief.dans_region(p.x, p.y, 6.0):
 		return false
 	# L'arrivée du Pont des Lucioles et son chemin.
 	if Relief._distance_segment(p, Relief.LUCIOLES_HAUT, _chemin_lucioles) < 6.0 + marge:

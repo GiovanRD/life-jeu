@@ -11,7 +11,7 @@ const SENTIER := [Vector2(-292, -10), Vector2(-330, -8), Vector2(-380, 8), Vecto
 		Vector2(-470, 14), Vector2(-515, 18), Vector2(-540, 20)]
 const SENTIER_MARE := [Vector2(-430, 2), Vector2(-448, -34), Vector2(-466, -58)]
 const ECHOS := [Vector2(-398, 30), Vector2(-452, -44), Vector2(-512, -30), Vector2(-598, 78)]
-const NB_ARBRES := 290
+const NB_ARBRES := 430
 
 var _arbres: Array[Vector3] = []    # x, z, rayon du tronc
 
@@ -52,15 +52,15 @@ func _loin_des_lieux(p: Vector2, marge: float) -> bool:
 	return p.distance_to(Relief.PONT_OUEST) > 18.0 + marge
 
 
-## Point au hasard dans la forêt, toujours sur l'île (à quelques mètres du bord) et pas sous un pont.
-## L'île déborde la forêt d'origine d'une trentaine de mètres : la forêt va jusqu'au bord.
+## Point au hasard dans la forêt, toujours dans la région (à quelques mètres du bord) et pas sous un pont.
+## La région déborde la forêt d'origine d'une trentaine de mètres : la forêt va jusqu'au bord.
 func _point_au_hasard(rayon: float) -> Vector2:
 	var p := Relief.FORET
 	for essai in 12:
 		var a := _hasard.randf() * TAU
 		var r := sqrt(_hasard.randf()) * (rayon + 35.0)
 		p = Relief.FORET + Vector2(cos(a), sin(a)) * r
-		if Relief.sur_ile(p.x, p.y, 6.0) and Relief.distance_ponts(p.x, p.y) > 7.0:
+		if Relief.dans_region(p.x, p.y, 6.0) and Relief.distance_ponts(p.x, p.y) > 7.0:
 			return p
 	return p
 
@@ -208,7 +208,7 @@ func _ruisseau() -> void:
 
 func _foret() -> void:
 	var essais := 0
-	while _arbres.size() < NB_ARBRES and essais < 6000:
+	while _arbres.size() < NB_ARBRES and essais < 9000:
 		essais += 1
 		var p := _point_au_hasard(Relief.FORET_RAYON - 4.0)
 		var diametre := _hasard.randf_range(0.9, 1.9)
@@ -216,7 +216,7 @@ func _foret() -> void:
 			continue
 		var libre := true
 		for a in _arbres:
-			if Vector2(a.x, a.y).distance_to(p) < 8.5:
+			if Vector2(a.x, a.y).distance_to(p) < 7.2:
 				libre = false
 				break
 		if not libre:
