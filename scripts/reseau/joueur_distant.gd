@@ -78,7 +78,8 @@ func recevoir(p: Vector3, lacet: float, anim: StringName, temps: float, cadence:
 		var ecart := absf(_anim.current_animation_position - temps)
 		if _anim.get_animation(anim).loop_mode != Animation.LOOP_NONE:
 			ecart = minf(ecart, longueur - ecart)
-		if ecart > 0.3:
+		# Clip arrêté (en l'air, l'animation de saut suit la vitesse verticale) : on suit chaque message.
+		if ecart > 0.3 or (cadence == 0.0 and ecart > 0.01):
 			_anim.seek(temps, true)
 	_anim.speed_scale = clampf(cadence, 0.0, 3.0)
 

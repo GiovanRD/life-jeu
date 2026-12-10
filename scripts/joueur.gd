@@ -22,9 +22,15 @@ const HAUTEUR_YEUX := 1.7
 # d'où une référence plus haute (à pleine course, le clip joue à ~1,1×).
 const VITESSE_CLIP_MARCHE := 1.7
 const VITESSE_CLIP_COURSE := 6.8
-# Repères dans le clip de saut (secondes) : fin de l'accroupissement, pose en l'air.
+# Repères dans le clip de saut (secondes, mesurés avec outils/mesurer_animations.gd) :
+# fin de l'accroupissement, pieds qui quittent le sol, sommet (jambes repliées), pieds qui retouchent
+# le sol, fond de la réception (genoux fléchis), retour debout.
 const SAUT_DECOLLAGE := 0.40
-const SAUT_POSE_AIR := 1.02
+const SAUT_ENVOL := 0.49
+const SAUT_SOMMET := 0.80
+const SAUT_CONTACT := 1.08
+const SAUT_RECEPTION := 1.31
+const SAUT_DEBOUT := 1.62
 const ATTENTES := ["Short_Breathe_and_Look_Around", "Long_Breathe_and_Look_Around"]
 const DECALAGE_EPAULE := 0.4   # caméra légèrement sur le côté, comme sur l'image de référence
 const CALQUE_CORPS := 2   # calque de rendu du corps, masqué en première personne
@@ -75,6 +81,7 @@ var camera: Camera3D
 var _anim: AnimationPlayer
 var _temps_en_l_air := 0.0
 var _saute := false
+var _reception := 0.0           # temps restant de l'animation de réception, après un saut ou une chute
 
 # Recentrage de la caméra. Les commandes restent « figées » dans le repère où on a commencé à marcher :
 # sinon, en tournant, la caméra changerait elle-même la direction de marche et on tournerait en rond.
@@ -505,19 +512,33 @@ func _animer(delta: float) -> void:
 
 	if not is_on_floor():
 		_temps_en_l_air += delta
-		# Saut, ou chute de plus d'un quart de seconde : pose en l'air, figée au sommet.
+		_reception = 0.0
+		# En l'air (saut, ou chute de plus d'un quart de seconde), le clip suit la vitesse verticale au lieu
+		# de défiler à son rythme : il monte avec le corps, replie les jambes au sommet, les tend en
+		# redescendant et touche le sol au moment où le personnage le touche.
 		if _saute or _temps_en_l_air > 0.25:
 			if _anim.current_animation != "Regular_Jump":
-				_anim.play("Regular_Jump", 0.2)
-				_anim.seek(SAUT_POSE_AIR - 0.15, true)
-				_anim.speed_scale = 1.0
-			if _anim.current_animation_position >= SAUT_POSE_AIR:
-				_anim.seek(SAUT_POSE_AIR, true)
-				_anim.speed_scale = 0.0
+				_anim.play("Regular_Jump", 0.2 if not _saute else 0.1)
+			_anim.speed_scale = 0.0
+			var t := _temps_du_saut(velocity.y)
+			if not _saute:
+				t = maxf(t, SAUT_SOMMET)    # simple chute : pas d'impulsion vers le haut
+			_anim.seek(lerpf(_anim.current_animation_position, t, minf(1.0, 18.0 * delta)), true)
 		return
 
+	# Réception : on joue la fin du clip (genoux qui fléchissent puis se redressent). En mouvement, elle est
+	# plus courte et vite fondue dans la marche ou la course, pour ne pas freiner le joueur.
+	if _temps_en_l_air > 0.25:
+		_reception = 0.42 if vitesse < 1.0 else 0.16
+		_anim.play("Regular_Jump", 0.08)
+		_anim.seek(SAUT_CONTACT, true)
+		_anim.speed_scale = (SAUT_DEBOUT - SAUT_CONTACT) / 0.55 if vitesse < 1.0 else 1.6
 	_temps_en_l_air = 0.0
 	_saute = false
+	if _reception > 0.0:
+		_reception -= delta
+		if _reception > 0.0:
+			return
 	if vitesse < 0.2:
 		if not _anim.current_animation in ATTENTES:
 			_anim.play(ATTENTES[0], 0.3)
@@ -530,6 +551,16 @@ func _animer(delta: float) -> void:
 		if _anim.current_animation != clip:
 			_anim.play(clip, 0.25)
 		_anim.speed_scale = clampf(vitesse / reference, 0.7, 1.25)
+
+
+## Position dans le clip de saut pour une vitesse verticale donnée : de l'envol (vitesse du saut) au
+## sommet (vitesse nulle), puis du sommet au contact (vitesse du saut vers le bas, ou plus en chute).
+func _temps_du_saut(vy: float) -> float:
+	if vy > 0.0:
+		return lerpf(SAUT_SOMMET, SAUT_ENVOL, clampf(vy / FORCE_SAUT, 0.0, 1.0))
+	# En redescendant, on garde la fin (jambes tendues vers le sol) pour les derniers instants.
+	var k := clampf(-vy / FORCE_SAUT, 0.0, 1.0)
+	return lerpf(SAUT_SOMMET, SAUT_CONTACT - 0.04, k * k * (3.0 - 2.0 * k))
 
 
 # ---------------------------------------------------------------- poses (mode photo)
