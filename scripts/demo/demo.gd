@@ -23,6 +23,7 @@ var nuee: Nuee
 var hud: Hud
 var juice: Juice
 var son: Son
+var lieux: Lieux
 
 var _terrain: Terrain3D
 var _arguments := PackedStringArray()
@@ -67,10 +68,17 @@ func _ready() -> void:
 
 	joueur = Joueur.new()
 	joueur.name = "Joueur"
+	joueur.add_to_group("joueur_local")
 	add_child(joueur)
 	joueur.position = place.position + DEPART + Vector3.UP
 	_terrain.collision_target = joueur
 	_terrain.clipmap_target = joueur
+
+	# Les cinq lieux autour de la Cité et la promenade (construits dans un autre fil).
+	lieux = Lieux.new()
+	lieux.name = "Lieux"
+	lieux.joueur = joueur
+	add_child(lieux)
 
 	reseau = Reseau.new()
 	reseau.name = "Reseau"
@@ -168,6 +176,9 @@ func _brancher() -> void:
 			ambiance.eveil(clampf(e / 100.0, 0.0, 1.0) * 0.8))
 	place_eveil.final_termine.connect(partie.fin_du_final)
 	partie.etat_change.connect(_sur_etat)
+	lieux.entree_lieu.connect(func(nom: String) -> void:
+		if partie.etat != Partie.Etat.TITRE:
+			hud.annoncer(nom, Color("ffdf9e")))
 	# Partie démarrée avec de l'énergie, ou invité qui arrive en cours de partie : la musique suit
 	# (la place, elle, est réglée par Nuee).
 	if partie.has_signal("resynchro"):

@@ -12,6 +12,9 @@ extends Node3D
 
 var etape := 3
 
+## Essais sans fenêtre : Godot n'y garde pas les positions des MultiMesh, on les note à part (outils/voir_lieu.gd).
+static var garder_lots := false
+
 var _m := {}
 var _gris: Material
 var _lots := {}
@@ -57,6 +60,9 @@ func _preparer(graine: int) -> void:
 	_grappe_unite.bottom_radius = 0.05
 	_grappe_unite.height = 1.0
 	_grappe_unite.radial_segments = 6
+	# Pas de découpe dans la hauteur : même forme, trois fois moins de triangles.
+	for c: CylinderMesh in [_cyl_unite, _cone_unite, _cone4_unite, _grappe_unite]:
+		c.rings = 0
 	_quad_sol_unite.size = Vector2.ONE
 
 	_corps = StaticBody3D.new()
@@ -381,6 +387,8 @@ func _construire_lots() -> void:
 				multi.set_instance_color(i, couleurs[i])
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = multi
+		if garder_lots:
+			instance.set_meta("lots", [liste, couleurs])
 		if lot["materiau"] != "":    # "" = modèle du kit, qui garde ses propres matériaux
 			instance.material_override = _mat(lot["materiau"])
 		if lot["materiau"] in SANS_OMBRE or lot.get("sans_ombre", false):

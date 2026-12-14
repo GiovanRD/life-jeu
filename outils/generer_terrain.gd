@@ -82,6 +82,7 @@ func _generer() -> void:
 material = ExtResource("2_materiau")
 assets = ExtResource("1_textures")
 data_directory = "%s"
+cast_shadows = 0
 """ % DOSSIER_DONNEES)
 	fichier.close()
 	print("Terrain enregistré dans ", SCENE_SORTIE)
@@ -133,6 +134,8 @@ func _peindre(data: Terrain3DData, relief: Image) -> void:
 	grandes.seed = 32
 	grandes.frequency = 0.004
 	var sentiers: Array = [ZoneForet.SENTIER, ZoneForet.SENTIER_MARE] + Relief.ROUTES
+	for troncon: Array in PlanLieux.PROMENADE:
+		sentiers.append(troncon[2])
 	var moitie := TAILLE / 2.0
 	for y in TAILLE:
 		for x in TAILLE:
@@ -165,13 +168,17 @@ func _peindre(data: Terrain3DData, relief: Image) -> void:
 					base = HERBE
 					dessus = HERBE_SECHE
 					melange = clampf((N + n * 0.5) * 1.6, 0.0, 0.8)
+					if PlanLieux.dans_bois(p):
+						base = SOL_FORET
+						dessus = MOUSSE
+						melange = clampf((n - 0.05) * 2.5, 0.0, 0.85)
 				_:
 					if h > 90.0:
 						melange = clampf(melange - (h - 90.0) / 80.0, 0.0, 1.0)
 
 			# Sentiers et routes : de la terre au milieu, l'herbe reprend sur les bords.
 			var ds := INF
-			if p.distance_to(Relief.FORET) < 420.0 or p.length() < 200.0:
+			if p.distance_to(Relief.FORET) < 420.0 or p.length() < 220.0:
 				for chemin: Array in sentiers:
 					for i in chemin.size() - 1:
 						ds = minf(ds, p.distance_to(Geometry2D.get_closest_point_to_segment(p, chemin[i], chemin[i + 1])))
@@ -190,6 +197,8 @@ func _peindre(data: Terrain3DData, relief: Image) -> void:
 					dr = minf(dr, p.distance_to(Geometry2D.get_closest_point_to_segment(p, Relief.RUISSEAU[i], Relief.RUISSEAU[i + 1])))
 				dr = minf(dr, p.distance_to(Relief.MARE) - Relief.MARE_RAYON + 2.0)
 				eau = maxf(eau, 1.0 - smoothstep(2.5, 4.5 + n * 1.5, dr))
+			if region == "cite" and p.length() > 100.0:
+				eau = maxf(eau, 1.0 - smoothstep(0.3, 1.8 + n * 1.2, PlanLieux.distance_rive(p)))
 			if eau > 0.05:
 				dessus = GALETS
 				melange = eau

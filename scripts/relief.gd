@@ -108,7 +108,11 @@ static func hauteur(x: float, z: float) -> float:
 	if k > 0.0:
 		var hc := _douce.get_noise_2d(x, z) * 4.0 * smoothstep(CITE_PLAT, 200.0, p.length())
 		hc = lerpf(0.0, hc, smoothstep(8.0, 35.0, distance_routes(x, z)))
+		# Les cinq lieux et la promenade sont à plat ; le lac, l'étang, le ruisseau et la mare sont creusés.
+		hc *= 1.0 - PlanLieux.poids_plat(p)
 		h = lerpf(h, hc, k)
+		if p.length() > 100.0:
+			h = lerpf(h, PlanLieux.EAU_FOND, 1.0 - smoothstep(-4.0, 0.0, PlanLieux.distance_rive(p)))
 
 	# Forêt : sous-bois presque plat, lit du ruisseau et mare, pied du Pont des Lucioles à niveau.
 	k = _poids("foret", p, 14.0)

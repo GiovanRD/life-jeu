@@ -18,13 +18,14 @@ const REMPART := 100.0               # demi-côté de l'enceinte (axe du mur)
 const EPAISSEUR_MUR := 2.6
 const HAUTEUR_MUR := 9.0
 const PORTE := Vector2(-100, 13)     # Porte de l'Ouest, sortie vers les autres régions
+const PORTE_EST := PlanLieux.PORTE_EST   # Porte de l'Est, vers le lac, la Grande Roue et les jardins
 const LARGEUR_PORTE := 8.0
 
 ## [nom, début, fin, largeur]
 const RUES := [
 	["Grande-Rue", Vector2(0, 34), Vector2(0, 70), 8.0],
 	["Rue de la Porte", Vector2(-34, 13), Vector2(-102, 13), 7.0],
-	["Rue des Lanternes", Vector2(34, 13), Vector2(84, 13), 7.0],
+	["Rue des Lanternes", Vector2(34, 13), Vector2(102, 13), 7.0],
 	["Rue des Glycines", Vector2(-84, 42), Vector2(84, 42), 7.0],
 	["Boulevard du Sud", Vector2(-84, 66), Vector2(84, 66), 8.0],
 	["Boulevard de l'Ouest", Vector2(-80, 70), Vector2(-80, -94), 8.0],
@@ -40,6 +41,7 @@ const LIEUX := [
 	["Tour de la Lune", Vector2(61, -62)],
 	["Jardin des Cerisiers", Vector2(-60, -64)],
 	["Porte de l'Ouest", PORTE],
+	["Porte de l'Est", PORTE_EST],
 ]
 
 const GRAND_HALL := Vector3(0, 0, 85)
@@ -66,7 +68,8 @@ func construire() -> void:
 	_preparer_interdits()
 	_rues()
 	_remparts()
-	_porte_ouest()
+	_porte("Porte de l'Ouest", PORTE, -1.0)
+	_porte("Porte de l'Est", PORTE_EST, 1.0)
 	_grand_hall()
 	_tour_de_la_lune()
 	_jardin_des_cerisiers()
@@ -89,7 +92,8 @@ func _preparer_interdits() -> void:
 		Rect2(-19, 72, 38, 26),          # Grand Hall
 		Rect2(50, -73, 22, 22),          # Tour de la Lune
 		JARDIN.grow(1.0),                # Jardin des Cerisiers
-		Rect2(-100, 1, 16, 24),          # abords de la porte
+		Rect2(-100, 1, 16, 24),          # abords des portes
+		Rect2(84, 1, 16, 24),
 	]
 	for r in RUES:
 		_interdits.append(_rect_rue(r).grow(0.8))
@@ -159,7 +163,8 @@ func _remparts() -> void:
 	var m := REMPART
 	var cotes := [
 		[Vector2(-m, -m), Vector2(m, -m)],
-		[Vector2(m, -m), Vector2(m, m)],
+		[Vector2(m, -m), Vector2(m, PORTE_EST.y - LARGEUR_PORTE * 0.5 - 4.0)],
+		[Vector2(m, PORTE_EST.y + LARGEUR_PORTE * 0.5 + 4.0), Vector2(m, m)],
 		[Vector2(m, m), Vector2(-m, m)],
 		[Vector2(-m, m), Vector2(-m, PORTE.y + LARGEUR_PORTE * 0.5 + 4.0)],
 		[Vector2(-m, PORTE.y - LARGEUR_PORTE * 0.5 - 4.0), Vector2(-m, -m)],
@@ -188,8 +193,8 @@ func _remparts() -> void:
 			var q := p + interieur * (EPAISSEUR_MUR * 0.5 + 0.06)
 			_bloc(Vector3(0.06, 4.0, 1.6), Vector3(q.x, HAUTEUR_MUR - 2.6, q.y), "etendard", false, base)
 			_bloc(Vector3(0.12, 0.12, 1.7), Vector3(q.x, HAUTEUR_MUR - 0.55, q.y), "or", false, base)
-	# Tours rondes aux angles et au milieu des côtés (sauf à l'ouest, où se trouve la porte).
-	for p in [Vector2(-m, -m), Vector2(m, -m), Vector2(m, m), Vector2(-m, m), Vector2(0, -m), Vector2(m, 0), Vector2(0, m)]:
+	# Tours rondes aux angles et au milieu des côtés nord et sud (à l'ouest et à l'est, ce sont les portes).
+	for p in [Vector2(-m, -m), Vector2(m, -m), Vector2(m, m), Vector2(-m, m), Vector2(0, -m), Vector2(0, m)]:
 		_tour_ronde(Vector3(p.x, 0, p.y), 4.6, HAUTEUR_MUR + 5.0)
 
 
@@ -208,9 +213,10 @@ func _tour_ronde(pied: Vector3, rayon: float, hauteur: float) -> void:
 	_solide(forme, Transform3D(Basis(), pied + Vector3(0, hauteur * 0.5, 0)))
 
 
-func _porte_ouest() -> void:
-	var x := PORTE.x
-	var z := PORTE.y
+## Une porte de la Cité. `dehors` : -1 si l'extérieur est vers l'ouest, 1 vers l'est.
+func _porte(nom: String, ou: Vector2, dehors: float) -> void:
+	var x := ou.x
+	var z := ou.y
 	var demi := LARGEUR_PORTE * 0.5
 	# Deux tours carrées encadrent le passage.
 	for s: float in [-1.0, 1.0]:
@@ -232,7 +238,7 @@ func _porte_ouest() -> void:
 		_objet(_cylindre(1.1, 1.1, 0.15, 24), "or", Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(x + f * 3.1, 9.4, z)))
 		for a: float in [-1.0, 1.0]:
 			_boule(Vector3(0.12, 0.9, 0.7), Vector3(x + f * 3.22, 9.4, z + a * 0.45), "or_lumineux", Basis(Vector3.RIGHT, a * 0.5))
-	_etiquette("Porte de l'Ouest", Vector3(x - 3.4, 13.5, z), 56)
+	_etiquette(nom, Vector3(x + dehors * 3.4, 13.5, z), 56)
 	# Lanternes allumées de part et d'autre, dehors et dedans.
 	for f: float in [-1.0, 1.0]:
 		for s: float in [-1.0, 1.0]:

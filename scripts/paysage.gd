@@ -125,6 +125,8 @@ func _champ_libre(p: Vector2, marge := 0.0) -> bool:
 		return false
 	if p.x < -88.0 and absf(p.y) < 62.0:
 		return false
+	if PlanLieux.occupe(p, marge):
+		return false
 	if Relief.distance_routes(p.x, p.y) < 10.0 + marge or Relief.distance_ponts(p.x, p.y) < 16.0 + marge:
 		return false
 	return p.distance_to(Relief.ESCALIER_BAS) > 24.0 + marge
