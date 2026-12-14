@@ -99,7 +99,7 @@ class Atelier(Glb):
         if "min" in a:
             a["min"], a["max"] = np.atleast_1d(valeurs.min(0)).tolist(), np.atleast_1d(valeurs.max(0)).tolist()
 
-    def poser_chaines(self, masse, u, hauteurs, place, parent, tour):
+    def poser_chaines(self, masse, u, hauteurs, place, parent, tour, prefixe="tissu", chaine=True):
         """Crée les os de tissu et y reporte `masse` (part de poids à confier au tissu, par sommet).
         u : colonne (réelle) de chaque sommet ; place(colonne, hauteur) -> point ; parent(colonne) -> nom d'os."""
         nb = int(tour)
@@ -107,9 +107,10 @@ class Atelier(Glb):
         for c in range(nb):
             p, rangs = parent(c), []
             for k, h in enumerate(hauteurs):
-                nom = "tissu_%d_%d" % (c, k)
+                nom = "%s_%d_%d" % (prefixe, c, k)
                 rangs.append(self.ajouter_os(nom, p, place(c, h)))
-                p = nom
+                if chaine:
+                    p = nom
             ids.append(rangs)
         y = self.pos[:, 1]
         h = np.array(hauteurs)
@@ -251,41 +252,105 @@ def seigneur():
     g.enregistrer(os.path.join(SORTIE, "seigneur.glb"))
 
 
-def niham():
-    """Niham : 10 colonnes tout autour de la robe, accrochées au bassin. Seules les chaussures suivent les jambes."""
-    g = Atelier(os.path.join(SOURCES, "niham.glb"))
+def robe(source, sortie, taille, hauteurs, chaussures=None, manches=None, nb=12):
+    """Une robe longue : `nb` colonnes d'os tout autour, accrochées au bassin. Les jambes ne la tirent plus.
+    taille : hauteurs (début, fin) où le tissu prend le relais du corps ; chaussures(x, y, z) : sommets qui
+    suivent un peu les pieds ; manches(x, y, z) : sommets de manche tirés à tort par les jambes."""
+    g = Atelier(os.path.join(SOURCES, source))
     g.boucle = True
-    x, y, z = g.pos.T
+    g.pos = g.pos.astype(np.float32)
+    x, y, z = g.pos.T                  # vues sur g.pos : elles suivent ses changements
     jambes = [i for i, n in enumerate(g.nom_os) if jambe(n)]
-    chaussure = (y < 0.16) & (np.abs(x) < 0.10) & (z > 0.14)
+    if manches is not None:
+        for cote, v in (("Left", manches(x, y, z) & (x > 0)), ("Right", manches(x, y, z) & (x < 0))):
+            g.dense[v, g.rang("mixamorig:%sForeArm" % cote)] += g.dense[v][:, jambes].sum(1)
+            g.dense[np.ix_(v, jambes)] = 0
+    chaussure = chaussures(x, y, z) if chaussures is not None else np.zeros(len(x), bool)
     # Les chaussures sont soudées au bas de la robe : elles bougent un peu, sans jamais la déchirer.
     g.dense[np.ix_(chaussure, jambes)] *= 0.3
     g.dense[chaussure, g.rang("mixamorig:Hips")] += 1 - g.dense[chaussure].sum(1)
     part = g.dense[:, jambes].sum(1) * ~chaussure
     g.dense[np.ix_(~chaussure, jambes)] = 0
-    s = doux(1.02, 0.86, y)
-    g.dense[:, g.rang("mixamorig:Hips")] += part * (1 - s)
-    nb, hauteurs = 10, [0.98, 0.78, 0.56, 0.33, 0.08]
-    cz = -0.02
+    tissu = part > 0.3
+
+    # Milieu de la robe à chaque hauteur (la traîne recule, la taille est plus en avant).
+    niveaux = np.linspace(0.0, taille[0], 14)
+    milieux = []
+    for h in niveaux:
+        zz = z[tissu & (np.abs(y - h) < 0.06)]
+        milieux.append((zz.min() + zz.max()) / 2 if len(zz) else milieux[-1])
+    cz = np.interp(y, niveaux, milieux)
     angle = np.arctan2(x, z - cz)            # 0 devant, +90° à gauche du personnage
+    rayon = np.hypot(x, z - cz)
+
+    # Le dessous est un disque plat qui ferme la robe : on le creuse en suivant l'intérieur de la paroi,
+    # toujours nettement en dessous d'elle, pour que l'ourlet puisse onduler.
+    ns, pas = 36, 0.04
+    case = ((angle + np.pi) / (2 * np.pi) * ns).astype(int) % ns
+    paroi = np.zeros((ns, 10))
+    for k in range(10):
+        v = tissu & (y >= k * pas) & (y < (k + 1) * pas)
+        np.maximum.at(paroi[:, k], case[v], rayon[v])
+    paroi = np.minimum.accumulate(np.where(paroi > 0, paroi, 9.0), 1)
+    paroi = np.minimum(paroi, np.minimum(np.roll(paroi, 1, 0), np.roll(paroi, -1, 0)))
+    plat = np.where((y < 0.03) & ~chaussure & tissu & (rayon < 0.85 * paroi[case, 0]))[0]
+    for i in plat:
+        y[i] += 0.8 * pas * max(0, (rayon[i] < 0.72 * paroi[case[i]]).sum() - 1)
+    g.remplacer(g.d["meshes"][0]["primitives"][0]["attributes"]["POSITION"], g.pos)
+
+    s = doux(taille[0], taille[1], y)
+    g.dense[:, g.rang("mixamorig:Hips")] += part * (1 - s)
     u = (angle / (2 * np.pi) * nb) % nb
-    robe = (part > 0.3)
-    p = g.pos[robe]
-    ap = angle[robe]
+    p, ap, rp = g.pos[tissu], angle[tissu], rayon[tissu]
 
     def place(c, h):
         a = 2 * np.pi * c / nb
         e = (ap - a + np.pi) % (2 * np.pi) - np.pi
         w = np.exp(-(e / 0.2) ** 2 / 2 - ((p[:, 1] - h) / 0.04) ** 2 / 2) + 1e-12
-        r = (np.hypot(p[:, 0], p[:, 2] - cz) * w).sum() / w.sum()
-        return np.array([np.sin(a) * r, h, cz + np.cos(a) * r])
+        w *= rp > 0.6 * np.interp(h, niveaux, [rayon[tissu & (np.abs(y - n) < 0.06)].max(initial=0.1) for n in niveaux]) * 0.6
+        r = (rp * w).sum() / w.sum()
+        return np.array([np.sin(a) * r, h, np.interp(h, niveaux, milieux) + np.cos(a) * r])
 
     g.poser_chaines(part * s, u, hauteurs, place, lambda c: "mixamorig:Hips", nb)
-    print("robe : %d sommets" % robe.sum())
+    print("robe : %d sommets, dessous creusé : %d" % (tissu.sum(), len(plat)))
+    if manches is not None:
+        poser_manches(g, x, y, z)
     g.ajouter_spine1()
-    g.enregistrer(os.path.join(SORTIE, "niham.glb"))
+    g.enregistrer(os.path.join(SORTIE, sortie))
+
+
+def poser_manches(g, x, y, z):
+    """Grandes manches (modèle bras écartés) : 4 colonnes de 4 os pendues le long de chaque bras."""
+    g.boucle = False
+    colonnes, hauteurs = [0.26, 0.42, 0.58, 0.74], [1.40, 1.16, 0.92, 0.68]
+    for lettre, cote, sens in (("g", "Left", 1), ("d", "Right", -1)):
+        bras = [i for i, n in enumerate(g.nom_os) if cote in n and any(k in n for k in ("Arm", "Hand"))]
+        main = [i for i in bras if "Hand" in g.nom_os[i]]
+        v = (x * sens > 0.2) & (y < 1.42) & (g.dense[:, bras].sum(1) > 0.3)
+        v &= ~((g.dense[:, main].sum(1) > 0.5) & (y > 1.30))
+        garde = np.where(v, doux(1.33, 1.41, y), 1.0)
+        masse = g.dense[:, bras].sum(1) * (1 - garde)
+        g.dense[:, bras] *= garde[:, None]
+        profondeur = float(z[v].mean())
+        u = np.clip((x * sens - colonnes[0]) / (colonnes[1] - colonnes[0]), 0, len(colonnes) - 1 - 1e-6)
+        g.poser_chaines(masse, u, hauteurs, lambda c, h: np.array([sens * colonnes[c], h, profondeur]),
+                        lambda c: "mixamorig:%s%s" % (cote, "Arm" if colonnes[c] < 0.45 else "ForeArm"),
+                        len(colonnes), "manche_" + lettre, False)
+        print("manche %s : %d sommets" % (lettre, v.sum()))
+
+
+def niham():
+    robe("niham.glb", "niham.glb", (1.02, 0.86), [0.98, 0.82, 0.66, 0.50, 0.35, 0.20, 0.05],
+         chaussures=lambda x, y, z: (y < 0.16) & (np.abs(x) < 0.10) & (z > 0.14))
+
+
+def miss_tea():
+    robe("Meshy_AI_Gilded_Empress_of_Candlelight_20261214_animate.glb", "miss_tea.glb", (1.17, 1.02),
+         [1.12, 0.95, 0.77, 0.59, 0.41, 0.23, 0.05],
+         manches=lambda x, y, z: (y > 0.62) & (np.abs(x) > 0.43))
 
 
 if __name__ == "__main__":
     seigneur()
     niham()
+    miss_tea()

@@ -10,7 +10,7 @@ const LISTE: Array[Dictionary] = [
 	{"id": "yuston", "nom": "Yuston", "titre": "L'Officier", "fichier": "res://modeles/yuston.glb"},
 	{"id": "niham", "nom": "Niham", "titre": "La Souveraine d'émeraude", "fichier": "res://modeles/personnages/niham.glb"},
 	{"id": "seigneur", "nom": "Snaky", "titre": "Le Souverain doré", "fichier": "res://modeles/personnages/seigneur.glb"},
-	{"id": "miss_tea", "nom": "Miss Tea", "titre": "Bientôt", "fichier": "res://modeles/personnages/miss_tea.glb"},
+	{"id": "miss_tea", "nom": "Miss Tea", "titre": "La Dame aux chandelles", "fichier": "res://modeles/personnages/miss_tea.glb"},
 ]
 ## Clips que tous les personnages n'ont pas -> clip qui les remplace.
 const CLIPS_DE_SECOURS := {
