@@ -207,7 +207,7 @@ func _surligner() -> void:
 		for etat in ["normal", "hover", "pressed", "disabled"]:
 			b.add_theme_stylebox_override(etat, s)
 		b.create_tween().tween_property(b, "modulate", Color.WHITE if actif else Color(0.72, 0.68, 0.78), 0.2)
-	_jouer.text = "Jouer " + String(_cartes[_index]["id"]).capitalize() if _cartes[_index]["id"] in ["yuston", "niham"] else "Jouer"
+	_jouer.text = "Jouer " + String(Personnages.LISTE[_index]["nom"])
 
 
 func _process(delta: float) -> void:
