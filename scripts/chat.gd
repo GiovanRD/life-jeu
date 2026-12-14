@@ -65,6 +65,12 @@ var _sol_y := 0.0
 var _etincelles: CPUParticles3D
 var _pouf: CPUParticles3D
 var _rayon := PhysicsRayQueryParameters3D.new()
+# Démo : chasse aux papillons dorés.
+const CHASSE_ATTENTE := Vector2(10.0, 18.0)
+const CHASSE_RAYON := 6.0
+var _proie: PapillonLumiere
+var _attente_chasse := 8.0
+var _duree_chasse := 0.0
 
 
 func _ready() -> void:
@@ -110,6 +116,8 @@ func _physics_process(delta: float) -> void:
 			return
 
 	scale = Vector3.ONE
+	if _chasser(delta):
+		return
 	# Où aller : s'asseoir à côté du joueur s'il attend, sinon le suivre dans ses pas.
 	var cible := _point_sur_trace(DISTANCE_SUIVI)
 	var assis_voulu := false
@@ -148,6 +156,51 @@ func _physics_process(delta: float) -> void:
 		angle = joueur.orientation_corps() + PI
 	rotation.y = lerp_angle(rotation.y, angle, minf(1.0, 8.0 * delta))
 	_animer_corps(delta, horizontale.length())
+
+
+## Démo : de temps en temps, le compagnon s'envole attraper un papillon doré tout proche (bonus d'aide).
+## Rend vrai tant qu'il chasse (il ne suit alors plus le joueur).
+func _chasser(delta: float) -> bool:
+	var nuee := get_tree().get_first_node_in_group("nuee") as Nuee
+	if nuee == null or nuee.partie == null or nuee.partie.etat != Partie.Etat.JEU:
+		_proie = null
+		return false
+	if _proie == null or not is_instance_valid(_proie) or not _proie.capturable():
+		_proie = null
+		_attente_chasse -= delta
+		if _attente_chasse > 0.0:
+			return false
+		_attente_chasse = randf_range(CHASSE_ATTENTE.x, CHASSE_ATTENTE.y)
+		_proie = nuee.dore_proche(global_position + Vector3(0, 1.0, 0), CHASSE_RAYON)
+		_duree_chasse = 0.0
+		if _proie == null:
+			_attente_chasse = 2.0
+			return false
+	_duree_chasse += delta
+	var cible := _proie.global_position
+	var ecart := cible - global_position
+	if ecart.length() < 0.6:
+		nuee.attraper_par_compagnon(cible)
+		_proie = null
+		_teleporter_doux()
+		return false
+	if _duree_chasse > 3.5 or joueur.global_position.distance_to(global_position) > 14.0:
+		_proie = null
+		return false
+	_vitesse = _vitesse.lerp(ecart.normalized() * 7.5, minf(1.0, 6.0 * delta))
+	global_position += _vitesse * delta
+	_vol = move_toward(_vol, 1.0, delta * 5.0)
+	_assis = 0.0
+	_etincelles.emitting = true
+	rotation.y = lerp_angle(rotation.y, atan2(_vitesse.x, _vitesse.z), minf(1.0, 10.0 * delta))
+	_animer_corps(delta, _vitesse.length())
+	return true
+
+
+## Petit nuage d'étincelles après une prise (il redescend ensuite tout seul vers le joueur).
+func _teleporter_doux() -> void:
+	_pouf.global_position = global_position + Vector3(0, 0.25, 0)
+	_pouf.restart()
 
 
 ## Point de la trace du joueur situé `retard` mètres derrière lui.

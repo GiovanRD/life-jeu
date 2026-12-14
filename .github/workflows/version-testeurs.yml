@@ -1,0 +1,134 @@
+# À chaque envoi sur « main » : GitHub vérifie que le jeu démarre, fabrique la version Windows
+# et remplace le fichier de la page « Dernière version à tester ».
+# Si une étape échoue, l'ancienne version reste en ligne.
+name: Version testeurs
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".claude/**"
+  workflow_dispatch:
+
+# Deux envois rapprochés : seul le plus récent est fabriqué.
+concurrency:
+  group: version-testeurs
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  GODOT: 4.7.2-stable
+  MODELES: 4.7.2.stable
+  ETIQUETTE: derniere-version
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Récupérer le projet (sans les fichiers lourds)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Empreinte des fichiers lourds
+        id: lourds
+        run: echo "empreinte=$(git lfs ls-files --long | cut -d ' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Le quota mensuel de téléchargement LFS est limité : on garde les fichiers lourds d'une fois sur l'autre.
+      - name: Fichiers lourds déjà téléchargés
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lourds.outputs.empreinte }}
+          restore-keys: lfs-
+
+      - name: Télécharger les fichiers lourds manquants
+        run: git lfs pull
+
+      - name: Godot déjà téléchargé
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}-windows-v1
+
+      - name: Télécharger Godot (site officiel)
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT"
+          mkdir -p ~/godot /tmp/dl && cd /tmp/dl
+          for f in "Godot_v${GODOT}_linux.x86_64.zip" "Godot_v${GODOT}_export_templates.tpz" SHA512-SUMS.txt; do
+            curl -fsSL --retry 3 -O "$base/$f"
+          done
+          sha512sum --check --strict --ignore-missing SHA512-SUMS.txt
+          unzip -q "Godot_v${GODOT}_linux.x86_64.zip"
+          mv "Godot_v${GODOT}_linux.x86_64" ~/godot/godot
+          unzip -q -j "Godot_v${GODOT}_export_templates.tpz" \
+            templates/version.txt templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe -d ~/godot/modeles
+          chmod +x ~/godot/godot
+
+      - name: Installer les modèles d'export
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          ln -s ~/godot/modeles ~/.local/share/godot/export_templates/$MODELES
+
+      - name: Ressources déjà importées
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: import-${{ env.GODOT }}-${{ github.sha }}
+          restore-keys: import-${{ env.GODOT }}-
+
+      - name: Importer les ressources
+        run: timeout 30m ~/godot/godot --headless --path . --import
+
+      - name: Vérifier que le jeu démarre
+        run: |
+          timeout 10m ~/godot/godot --headless --path . --quit-after 600 -- --sans-titre 2>&1 | tee "$RUNNER_TEMP/jeu.txt"
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" "$RUNNER_TEMP/jeu.txt"; then
+            echo "::error::Le jeu affiche des erreurs : la version n'est pas publiée."
+            exit 1
+          fi
+
+      - name: Fabriquer la version Windows
+        run: |
+          mkdir -p ../export_windows
+          timeout 30m ~/godot/godot --headless --path . --export-release "Windows" ../export_windows/LIFE.exe
+          cd ../export_windows
+          test -s LIFE.exe
+          ls *.dll
+          cp "$GITHUB_WORKSPACE/outils/publication/LISEZ-MOI.txt" .
+          zip -q -r "$RUNNER_TEMP/LIFE_Windows.zip" .
+          ls -l . "$RUNNER_TEMP/LIFE_Windows.zip"
+
+      - name: Publier pour les testeurs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titre="Dernière version à tester ($(TZ=Europe/Paris date '+%d/%m/%Y %H:%M'))"
+          {
+            echo "**Pour jouer :** télécharge \`LIFE_Windows.zip\` ci-dessous, dézippe tout le dossier, puis lance \`LIFE.exe\`."
+            echo
+            echo "Tous les joueurs d'une même partie doivent avoir la même version."
+            echo
+            echo "### Dernier changement"
+            git log -1 --format='%B'
+            echo
+            echo "Version \`${GITHUB_SHA::7}\`"
+          } > "$RUNNER_TEMP/notes.md"
+          if gh release view "$ETIQUETTE" > /dev/null 2>&1; then
+            gh release upload "$ETIQUETTE" "$RUNNER_TEMP/LIFE_Windows.zip" --clobber
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$ETIQUETTE" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit "$ETIQUETTE" --title "$titre" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$ETIQUETTE" "$RUNNER_TEMP/LIFE_Windows.zip" \
+              --target "$GITHUB_SHA" --title "$titre" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

@@ -210,19 +210,6 @@ func _dessiner_royaume() -> void:
 	_texte("Pont des Arches", _vers_ecran((Relief.PONT_EST + Relief.PONT_OUEST) * 0.5 + Vector2(0, 30)), 13, ENCRE)
 	_texte("Escalier du Crépuscule", _vers_ecran((Relief.ESCALIER_BAS + Relief.ESCALIER_HAUT) * 0.5 + Vector2(60, 0)), 13, ENCRE)
 	_texte("Pont des Lucioles", _vers_ecran((Relief.LUCIOLES_BAS + Relief.LUCIOLES_HAUT) * 0.5 + Vector2(55, 0)), 13, ENCRE)
-	# Quais et dirigeables (en direct).
-	var quais := Dirigeables.positions_quais()
-	for i in quais.size():
-		var q := _vers_ecran(quais[i])
-		draw_rect(Rect2(q - Vector2(6, 6), Vector2(12, 12)), Color("e8b44c"))
-		draw_rect(Rect2(q - Vector2(6, 6), Vector2(12, 12)), Color("5a3a1c"), false, 1.5)
-		_texte("Quai — " + Dirigeables.NOMS[i], q + Vector2(0, 18), 12, ENCRE)
-	var flotte := get_tree().current_scene.get_node_or_null("Dirigeables") as Dirigeables if get_tree().current_scene else null
-	if flotte:
-		for p: Vector3 in flotte.positions():
-			var e := _vers_ecran(Vector2(p.x, p.z))
-			draw_circle(e, 7.0, Color(0.95, 0.85, 0.6))
-			draw_arc(e, 7.0, 0, TAU, 20, Color("5a3a1c"), 1.5)
 
 ## Joueur, chat, boussole et légende.
 func _dessiner_reperes() -> void:

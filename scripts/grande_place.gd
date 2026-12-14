@@ -1,18 +1,20 @@
 class_name GrandePlace
 extends Batisseur
-## La Grande Place de la Cité de la Chrysalide, d'après la fiche projet (page « La Cité de la Chrysalide »
-## et visuel « grande_place ») : dallage brillant incrusté d'or, fontaine LIFE à trois vasques, grand escalier
-## vers la terrasse, monument gothique aux ailes de papillon en vitrail, viaducs à arcades, cascades,
-## glycines, lanternes, maisons de la Cité, et les lieux de la Cité (scène des danses, tableau des quêtes,
-## portail des papillons, atelier des tenues, belvédères).
+## La Grande Place de la Cité de la Chrysalide, d'après la fiche projet et le visuel « grande_place » :
+## dallage de marbre poli incrusté d'or, fontaine à trois vasques, grand escalier vers la terrasse,
+## monument gothique aux ailes de papillon en vitrail, viaducs à arcades, cascades, glycines en fleurs,
+## lanternes dorées.
 ##
 ## Elle se construit par étapes (`etape`) :
 ##   1 = blocs gris (volumes et distances seulement) ;
 ##   2 = + matériaux et textures ;
 ##   3 = + lumières, ombres, reflets et effets (papillons, pétales, jets d'eau, brume).
 ##
-## Pour rester léger sur iPhone, les objets répétés (balustres, dalles de marches, maisons, arbres…)
-## sont regroupés en MultiMesh : un seul appel de dessin par type d'objet et par matériau.
+## Ce qui peut « s'éveiller » (lanternes, fontaine, glycines, vitraux) est exposé dans les variables
+## publiques ci-dessous : PlaceEveil (scripts/demo/place_eveil.gd) les anime.
+##
+## Les objets répétés (balustres, marches, feuillages…) sont regroupés en MultiMesh : un seul appel de
+## dessin par forme et par matériau.
 
 # Repères (mètres, origine au centre de la place, -Z = vers le monument).
 const FONTAINE := Vector3(0, 0, -8)
@@ -24,14 +26,24 @@ const X_VIADUC := 39.0
 const Z_SORTIE := 13.0               # sorties latérales de la place (Rue de la Porte, Rue des Lanternes)
 const DEMI_SORTIE := 3.2
 
-# Modèles 3D importés (allégés par outils/alleger_modeles.gd). S'ils manquent, on construit en formes simples.
+# Modèles 3D importés. S'ils manquent, on construit en formes simples.
+## Le monument : pour essayer un nouveau modèle (Meshy…), il suffit de changer ce chemin, et au besoin
+## les zones des vitraux dans ZONES_MONUMENT. Le modèle doit regarder vers +Z, avec une seule matière
+## aux textures couleur / normale / ORM (export Meshy habituel).
 const M_CATHEDRALE := "res://modeles/ville/cathedrale.glb"
 const M_CATHEDRALE_LOIN := "res://modeles/ville/cathedrale_loin.res"
 const M_FONTAINE := "res://modeles/ville/fontaine.glb"
-const M_KIOSQUE := "res://modeles/ville/pavillon_a.glb"
-const LARGEUR_CATHEDRALE := 57.0
+const LARGEUR_CATHEDRALE := 68.0     # le monument papillon de Meshy est plus large que haut : on le veut immense
 const Z_CATHEDRALE := -60.0
 const DIAMETRE_FONTAINE := 13.4
+## Zones des vitraux du monument, dans sa boîte (-1..1) : voir shaders/monument.gdshader.
+const ZONES_MONUMENT := {
+	"aile_x_debut": 0.20, "aile_x_plein": 0.38, "aile_y_bas": -0.40,
+	"charniere_x": 0.14, "cristal_x": 0.09, "cristal_y": 0.62,
+}
+
+# Textures Poly Haven (CC0).
+const TEX := "res://textures/place/"
 
 var fragment: Node3D
 var _hauteur_fragment := 6.4
@@ -42,9 +54,36 @@ var sommet_monument := Vector3(0, T + 44.2, Z_MONUMENT + 2)
 ## Bancs autour de la fontaine (repère de la place) : +Z de la base = devant le banc.
 var bancs: Array[Transform3D] = []
 
+# ---- Ce qui s'éveille (lu par PlaceEveil).
+## Lanternes : {"position": Vector3 (repère de la place, tête de la lanterne), "lumiere": OmniLight3D ou null}.
+var lanternes: Array[Dictionary] = []
+## Verres des lanternes : la donnée perso (r) de chaque instance règle sa lumière (0 éteint … 1 allumé).
+var verres_lanternes: MultiMesh
+## Monument (modèle importé) : zones de vitraux, ouverture des ailes (voir shaders/monument.gdshader).
+var materiau_monument: ShaderMaterial
+## Vitraux du monument en formes simples (si le modèle manque).
+var vitraux: Array[ShaderMaterial] = []
+var lumieres_monument: Array[OmniLight3D] = []
+## Glycines : paramètre `floraison` (0..1).
+var materiaux_glycine: Array[ShaderMaterial] = []
+var petales: GPUParticles3D
+## Fontaine : eau du bassin (`agitation`), rideaux d'eau (`debit`), jets.
+var eau_fontaine: ShaderMaterial
+var rideaux_fontaine: ShaderMaterial
+var jets_fontaine: Array[GPUParticles3D] = []
+var lumiere_fontaine: OmniLight3D
+var dallage: ShaderMaterial
+
+var _feuillages: Array[Transform3D] = []
+var _feuillages_c: Array[Color] = []
+var _grappes: Array[Transform3D] = []
+var _grappes_c: Array[Color] = []
+
 
 func construire() -> void:
 	_preparer(2026)
+	if etape >= 2:
+		_materiaux_place()
 	_dallage()
 	_fontaine()
 	_escalier_et_terrasse()
@@ -56,8 +95,9 @@ func construire() -> void:
 	_balustrades()
 	_lanternes()
 	_vegetation()
-	_lieux_de_la_cite()
 	_terminer()
+	_glycines_terminer()
+	_lanternes_terminer()
 	if etape >= 3:
 		_effets()
 
@@ -68,6 +108,57 @@ func _process(delta: float) -> void:
 		fragment.position.y = FONTAINE.y + _hauteur_fragment + sin(Time.get_ticks_msec() / 600.0) * 0.15
 
 
+## Centre du monument (repère de la place) : là où convergent les lumières des papillons.
+func centre_monument() -> Vector3:
+	return _centre_monument
+
+
+# ---------------------------------------------------------------- matériaux
+
+## Marbre poli (Poly Haven), or, roche et eau propres à la place.
+func _materiaux_place() -> void:
+	var marbre := _marbre(Color(1.0, 0.97, 0.97), 0.34, 0.0)
+	_m["marbre"] = marbre
+	_m["pierre"] = _marbre(Color(0.93, 0.88, 0.88), 0.4, 0.2)
+	_m["pierre_sombre"] = _pierre(Color("4a3d55"), 0.85, 0.5, 0.35)
+	_m["or"] = _metal(Color("f0bd5a"), 1.0, 0.2)
+	var roche := ShaderMaterial.new()
+	roche.shader = load("res://shaders/roche.gdshader")
+	roche.set_shader_parameter("tex_couleur", load("res://textures/sol/rock_face_03_couleur_hauteur.png"))
+	_m["roche"] = roche
+	dallage = ShaderMaterial.new()
+	dallage.shader = load("res://shaders/dalles.gdshader")
+	dallage.set_shader_parameter("tex_couleur", load(TEX + "marble_tiles_diffuse.jpg"))
+	dallage.set_shader_parameter("tex_normale", load(TEX + "marble_tiles_nor_gl.jpg"))
+	dallage.set_shader_parameter("tex_arm", load(TEX + "marble_tiles_arm.jpg"))
+	_m["dalles"] = dallage
+	# Matériaux de lumière éteints au départ (PlaceEveil les rallume).
+	var verre := ShaderMaterial.new()
+	verre.shader = load("res://shaders/lanterne.gdshader")
+	_m["verre_lanterne"] = verre
+
+
+## Marbre poli « marble_01 », projeté en coordonnées monde (triplanaire) : même échelle partout.
+func _marbre(teinte: Color, rugosite: float, decalage: float) -> ORMMaterial3D:
+	var m := ORMMaterial3D.new()
+	m.albedo_texture = load(TEX + "marble_01_diffuse.jpg")
+	m.albedo_color = teinte
+	m.orm_texture = load(TEX + "marble_01_arm.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load(TEX + "marble_01_nor_gl.jpg")
+	m.normal_scale = 0.8
+	m.roughness = rugosite
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0
+	m.uv1_scale = Vector3.ONE * 0.36
+	m.uv1_offset = Vector3.ONE * decalage
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
+# ---------------------------------------------------------------- monument
+
 ## Le monument aux ailes de papillon (modèle importé) sur la terrasse, face à la place.
 func _cathedrale() -> void:
 	var m := maillage_modele(M_CATHEDRALE)
@@ -75,6 +166,11 @@ func _cathedrale() -> void:
 	var pied := Vector3(0, T, Z_CATHEDRALE)
 	var mi := _modele(M_CATHEDRALE, Basis.from_scale(Vector3.ONE * s), pied, M_CATHEDRALE_LOIN, 260.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if etape >= 2:
+		materiau_monument = _materiau_monument(m)
+		if materiau_monument:
+			mi.material_override = materiau_monument
+			mi.extra_cull_margin = 8.0   # les ailes s'ouvrent au final
 	var t := m.get_aabb().size * s
 	_centre_monument = Vector3(0, T + t.y * 0.6, Z_CATHEDRALE + t.z * 0.5 + 2.0)
 	# Pointe de la flèche : le point le plus haut du modèle.
@@ -89,48 +185,62 @@ func _cathedrale() -> void:
 	# On ne peut pas entrer : un volume solide sous le bâtiment.
 	_boite_solide(Vector3(t.x * 0.62, t.y * 0.5, t.z * 0.85), Transform3D(Basis(), pied + Vector3(0, t.y * 0.25, 0)))
 	_boite_solide(Vector3(t.x * 0.92, t.y * 0.2, t.z * 0.7), Transform3D(Basis(), pied + Vector3(0, t.y * 0.1, 0)))
-	# Lumières : portail violet, ailes orangées au soleil couchant, cristal au sommet.
-	_lumiere(Vector3(0, T + 6.0, Z_CATHEDRALE + t.z * 0.5 + 4.0), Color("d58cff"), 1.6, 14.0)
+	# Lumières : portail violet, ailes orangées, cristal au sommet (éteintes : PlaceEveil les allume).
+	_lumiere_monument(Vector3(0, T + 6.0, Z_CATHEDRALE + t.z * 0.5 + 4.0), Color("d58cff"), 2.0, 16.0)
 	for c: float in [-1.0, 1.0]:
-		_lumiere(Vector3(c * t.x * 0.3, T + t.y * 0.6, Z_CATHEDRALE + t.z * 0.5 + 6.0), Color("ff9a5a"), 2.0, 26.0)
-	_lumiere(Vector3(0, T + t.y * 0.95, Z_CATHEDRALE + 4.0), Color("ffc060"), 2.5, 30.0)
+		_lumiere_monument(Vector3(c * t.x * 0.3, T + t.y * 0.6, Z_CATHEDRALE + t.z * 0.5 + 6.0), Color("ff9a5a"), 4.0, 30.0)
+	_lumiere_monument(Vector3(0, T + t.y * 0.95, Z_CATHEDRALE + 4.0), Color("ffc060"), 4.0, 34.0)
 	# Parvis : cyprès de part et d'autre.
 	for c: float in [-1.0, 1.0]:
 		for x: float in [31.0, 37.0]:
 			_cypres(Vector3(c * x, T, Z_CATHEDRALE + 10.0 - (x - 31.0)), 6.5)
 
 
-## Rideau d'eau cylindrique (eau qui déborde d'une vasque).
-func _rideau(rayon: float, haut: float, bas: float) -> void:
-	var c := CylinderMesh.new()
-	c.top_radius = rayon
-	c.bottom_radius = rayon * 1.04
-	c.height = haut - bas
-	c.cap_top = false
-	c.cap_bottom = false
-	c.radial_segments = 40
-	_objet(c, "cascade", Transform3D(Basis(), FONTAINE + Vector3(0, (haut + bas) * 0.5, 0)))
+## Matériau du monument : les textures du modèle, et des vitraux dont la lumière se règle par zones.
+func _materiau_monument(m: Mesh) -> ShaderMaterial:
+	var origine := m.surface_get_material(0) as BaseMaterial3D
+	if origine == null or origine.albedo_texture == null:
+		return null
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/monument.gdshader")
+	mat.set_shader_parameter("tex_couleur", origine.albedo_texture)
+	mat.set_shader_parameter("tex_normale", origine.normal_texture)
+	mat.set_shader_parameter("tex_orm", origine.roughness_texture if origine.roughness_texture else origine.metallic_texture)
+	var b := m.get_aabb()
+	mat.set_shader_parameter("boite_centre", b.get_center())
+	mat.set_shader_parameter("boite_demi", b.size * 0.5)
+	for cle: String in ZONES_MONUMENT:
+		mat.set_shader_parameter(cle, ZONES_MONUMENT[cle])
+	return mat
 
+
+func _lumiere_monument(pos: Vector3, couleur: Color, energie: float, portee: float) -> void:
+	if etape < 3:
+		return
+	var l := OmniLight3D.new()
+	l.light_color = couleur
+	l.light_energy = 0.0
+	l.set_meta("energie", energie)
+	l.omni_range = portee
+	l.omni_attenuation = 1.2
+	l.light_volumetric_fog_energy = 1.5
+	l.position = pos
+	add_child(l)
+	lumieres_monument.append(l)
 
 
 # ---------------------------------------------------------------- la place
 
-## Dallage en carreaux de ~12 m : sur mobile, chaque objet ne reçoit que 8 lumières ;
-## découper le sol permet à chaque lanterne d'éclairer sa zone.
+## Dallage de marbre : un seul grand plateau (en Forward+, les lumières ne sont pas limitées par objet).
 func _dallage() -> void:
-	var nx := 6
-	var nz := 6
-	var largeur := 73.0
-	var profondeur := 68.0
-	for i in nx:
-		for j in nz:
-			var taille := Vector3(largeur / nx, 1.0, profondeur / nz)
-			var pos := Vector3(-largeur * 0.5 + taille.x * (i + 0.5), -0.45, 34.0 - taille.z * (j + 0.5))
-			var mi := _objet(_boite_unite, "dalles", _t(pos, taille))
-			mi.name = "Dalles"
-			var forme := BoxShape3D.new()
-			forme.size = taille
-			_solide(forme, Transform3D(Basis(), pos))
+	var taille := Vector3(73.0, 1.0, 68.0)
+	var pos := Vector3(0, -0.45, 34.0 - taille.z * 0.5)
+	var mi := _objet(_boite_unite, "dalles", _t(pos, taille))
+	mi.name = "Dalles"
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var forme := BoxShape3D.new()
+	forme.size = taille
+	_solide(forme, Transform3D(Basis(), pos))
 
 
 func _fontaine() -> void:
@@ -146,10 +256,16 @@ func _fontaine() -> void:
 	if etape >= 3:
 		var halo := OmniLight3D.new()
 		halo.light_color = Color("ffb547")
-		halo.light_energy = 2.5
-		halo.omni_range = 10.0
+		halo.light_energy = 1.5
+		halo.omni_range = 9.0
 		fragment.add_child(halo)
-	_lumiere(f + Vector3(0, 1.4, 0), Color("9fd8ff"), 0.8, 8.0)   # lueur de l'eau
+		lumiere_fontaine = OmniLight3D.new()
+		lumiere_fontaine.light_color = Color("9fd8ff")
+		lumiere_fontaine.light_energy = 0.0
+		lumiere_fontaine.set_meta("energie", 1.2)
+		lumiere_fontaine.omni_range = 9.0
+		lumiere_fontaine.position = f + Vector3(0, 1.4, 0)
+		add_child(lumiere_fontaine)
 	# Quatre bancs autour de la fontaine, tournés vers elle.
 	for i in 4:
 		var a := TAU * (i + 0.5) / 4.0
@@ -159,7 +275,8 @@ func _fontaine() -> void:
 		bancs.append(Transform3D(_ry(atan2(vers.x, vers.z)), p))
 
 
-## Fontaine importée : bassin à trois vasques ; on y ajoute l'eau animée, les collisions et le jet.
+## Fontaine importée : bassin à trois vasques ; on y ajoute l'eau animée, les rideaux d'eau,
+## les collisions et les jets.
 func _fontaine_modele() -> void:
 	var f := FONTAINE
 	var m := maillage_modele(M_FONTAINE)
@@ -167,9 +284,9 @@ func _fontaine_modele() -> void:
 	var s := DIAMETRE_FONTAINE / boite.size.x
 	_modele(M_FONTAINE, Basis.from_scale(Vector3.ONE * s), f)
 	var haut := boite.size.y * s
-	# Niveaux mesurés sur le modèle : fond du bassin à 4 %, margelle à 16 % de la hauteur.
+	# Niveaux mesurés sur le modèle (fractions de la hauteur et du diamètre).
 	var eau := haut * 0.13
-	_disque_eau(DIAMETRE_FONTAINE * 0.43, f + Vector3(0, eau, 0))
+	_eau_fontaine(DIAMETRE_FONTAINE * 0.43, f + Vector3(0, eau, 0))
 	var bassin := CylinderShape3D.new()
 	bassin.radius = DIAMETRE_FONTAINE * 0.49
 	bassin.height = haut * 0.17
@@ -180,11 +297,17 @@ func _fontaine_modele() -> void:
 	_solide(pied, Transform3D(Basis(), f + Vector3(0, haut * 0.5, 0)))
 	_hauteur_fragment = haut + 1.6
 	_hauteur_jet = haut - 0.2
+	# Rideaux d'eau qui débordent des deux vasques (rayons et hauteurs lus sur le modèle).
+	var r1 := DIAMETRE_FONTAINE * 0.215
+	var r2 := DIAMETRE_FONTAINE * 0.121
+	_rideau(r1, haut * 0.585, eau + 0.05)
+	_rideau(r2, haut * 0.80, haut * 0.585)
+	_vasque_eau(r1 * 0.92, f + Vector3(0, haut * 0.58, 0))
+	_vasque_eau(r2 * 0.88, f + Vector3(0, haut * 0.79, 0))
 
 
 func _fontaine_formes() -> void:
 	var f := FONTAINE
-	# Marche circulaire, bassin, margelle et eau.
 	_objet(_cylindre(7.4, 7.6, 0.22, 48), "pierre", Transform3D(Basis(), f + Vector3(0, 0.11, 0)))
 	_objet(_cylindre(6.2, 6.4, 0.6, 48), "marbre", Transform3D(Basis(), f + Vector3(0, 0.5, 0)))
 	var bassin := CylinderShape3D.new()
@@ -192,26 +315,58 @@ func _fontaine_formes() -> void:
 	bassin.height = 1.6
 	_solide(bassin, Transform3D(Basis(), f + Vector3(0, 0.8, 0)))
 	_tore(5.7, 6.45, f + Vector3(0, 0.85, 0), "marbre")
-	_disque_eau(5.75, f + Vector3(0, 0.82, 0))
-	# Pied, vasques et rideaux d'eau.
+	_eau_fontaine(5.75, f + Vector3(0, 0.82, 0))
 	_objet(_cylindre(0.7, 1.0, 1.6, 24), "marbre", Transform3D(Basis(), f + Vector3(0, 1.6, 0)))
 	_objet(_cylindre(2.8, 1.0, 0.7, 40), "marbre", Transform3D(Basis(), f + Vector3(0, 2.75, 0)))
 	_tore(2.6, 2.95, f + Vector3(0, 3.1, 0), "or")
-	_disque_eau(2.62, f + Vector3(0, 3.12, 0))
+	_vasque_eau(2.62, f + Vector3(0, 3.12, 0))
 	_rideau(2.85, 3.05, 0.85)
 	_objet(_cylindre(0.35, 0.5, 1.0, 16), "marbre", Transform3D(Basis(), f + Vector3(0, 3.6, 0)))
 	_objet(_cylindre(1.4, 0.5, 0.45, 32), "marbre", Transform3D(Basis(), f + Vector3(0, 4.33, 0)))
 	_tore(1.25, 1.45, f + Vector3(0, 4.55, 0), "or")
-	_disque_eau(1.27, f + Vector3(0, 4.57, 0))
+	_vasque_eau(1.27, f + Vector3(0, 4.57, 0))
 	_rideau(1.42, 4.5, 3.12)
 	_objet(_cylindre(0.15, 0.25, 0.8, 12), "or", Transform3D(Basis(), f + Vector3(0, 4.95, 0)))
-	# Huit papillons d'or posés sur la margelle.
-	for i in 8:
-		var a := TAU * i / 8.0
-		var p := f + Vector3(cos(a) * 6.05, 1.22, sin(a) * 6.05)
-		for cote in [-1.0, 1.0]:
-			var aile := _ry(-a) * Basis(Vector3.FORWARD, cote * 0.5)
-			_boule(Vector3(0.05, 0.42, 0.34), p + _ry(-a) * Vector3(0, 0.12, cote * 0.16), "or", aile)
+
+
+## Eau du bassin : un matériau à part (PlaceEveil règle son agitation).
+func _eau_fontaine(rayon: float, pos: Vector3) -> void:
+	if etape >= 2 and eau_fontaine == null:
+		eau_fontaine = (_mat("eau") as ShaderMaterial).duplicate()
+		eau_fontaine.set_shader_parameter("agitation", 0.0)
+		eau_fontaine.set_shader_parameter("centre", Vector2(FONTAINE.x + position.x, FONTAINE.z + position.z))
+		_m["eau_fontaine"] = eau_fontaine
+	var c := CylinderMesh.new()
+	c.top_radius = rayon
+	c.bottom_radius = rayon
+	c.height = 0.04
+	c.radial_segments = 48
+	_objet(c, "eau_fontaine" if etape >= 2 else "eau", Transform3D(Basis(), pos)).cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _vasque_eau(rayon: float, pos: Vector3) -> void:
+	_eau_fontaine(rayon, pos)
+
+
+## Rideau d'eau cylindrique (eau qui déborde d'une vasque).
+func _rideau(rayon: float, haut: float, bas: float) -> void:
+	if etape >= 2 and rideaux_fontaine == null:
+		rideaux_fontaine = (_mat("cascade") as ShaderMaterial).duplicate()
+		rideaux_fontaine.set_shader_parameter("debit", 0.0)
+		rideaux_fontaine.set_shader_parameter("densite", 9.0)
+		rideaux_fontaine.set_shader_parameter("vitesse", 0.9)
+		rideaux_fontaine.set_shader_parameter("opacite", 0.6)
+		_m["rideau"] = rideaux_fontaine
+	var c := CylinderMesh.new()
+	c.top_radius = rayon
+	c.bottom_radius = rayon * 1.08
+	c.height = haut - bas
+	c.cap_top = false
+	c.cap_bottom = false
+	c.radial_segments = 48
+	var mi := _objet(c, "rideau" if etape >= 2 else "cascade", Transform3D(Basis(), FONTAINE + Vector3(0, (haut + bas) * 0.5, 0)))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _escalier_et_terrasse() -> void:
@@ -250,12 +405,12 @@ func _escalier_et_terrasse() -> void:
 			_lot(arcade, "pierre", Transform3D(Basis(), Vector3(x, 0, Z_TERRASSE + 0.4)))
 			_bloc(Vector3(3.6, 4.8, 0.1), Vector3(x, 2.4, Z_TERRASSE - 0.02), "pierre_sombre", false)
 		_bloc(Vector3(30.8, 0.3, 1.0), Vector3(s * 26.6, T + 0.02, Z_TERRASSE + 0.3), "marbre", false)
+		_bloc(Vector3(30.8, 0.08, 0.08), Vector3(s * 26.6, T + 0.2, Z_TERRASSE + 0.82), "or", false)
 
 
 func _monument() -> void:
 	var z := Z_MONUMENT
 	var avant := z + 12.0   # façade (z = -40)
-	# Nef, toit et bas-côtés.
 	_bloc(Vector3(20, 15, 24), Vector3(0, T + 7.5, z), "marbre")
 	_prisme(Vector3(20.6, 6, 24.6), Vector3(0, T + 18, z), "toit")
 	for s in [-1.0, 1.0]:
@@ -264,56 +419,19 @@ func _monument() -> void:
 		for k in 3:
 			var zf := z - 8.0 + k * 6.0
 			_ogive(Vector2(1.4, 4.0), Vector3(s * 16.06, T + 4.2, zf), _ry(s * PI * 0.5))
-		for k in 5:
-			var zc := z + 6.0 - k * 4.6
-			_bloc(Vector3(0.8, 10, 1.2), Vector3(s * 16.4, T + 5, zc), "pierre", false)
-			_cone(Vector3(0.9, 2.2, 0.9), Vector3(s * 16.4, T + 11.1, zc), "toit", true)
-			_boule(Vector3(0.22, 0.22, 0.22), Vector3(s * 16.4, T + 12.3, zc), "or")
-
-	# Tours de façade et leurs flèches.
 	for s in [-1.0, 1.0]:
 		var tz := avant - 1.5
 		_bloc(Vector3(5.5, 20, 5.5), Vector3(s * 12.5, T + 10, tz), "marbre")
 		_bloc(Vector3(6.0, 0.4, 6.0), Vector3(s * 12.5, T + 20.2, tz), "or", false)
 		_cone(Vector3(6.4, 9, 6.4), Vector3(s * 12.5, T + 24.9, tz), "toit")
 		_boule(Vector3(0.6, 0.6, 0.6), Vector3(s * 12.5, T + 29.6, tz), "or")
-		for cx in [-1.0, 1.0]:
-			for cz in [-1.0, 1.0]:
-				_cone(Vector3(0.8, 2.4, 0.8), Vector3(s * 12.5 + cx * 2.5, T + 21.6, tz + cz * 2.5), "toit", true)
 		_ogive(Vector2(1.4, 5.0), Vector3(s * 12.5, T + 12, tz + 2.77), Basis())
-		_ogive(Vector2(1.2, 3.0), Vector3(s * 12.5, T + 4, tz + 2.77), Basis())
-
-	# Portail : porte en ogive, encadrement doré.
 	_bloc(Vector3(5.2, 7.4, 0.3), Vector3(0, T + 3.7, avant + 0.05), "or", false)
-	_prisme(Vector3(5.2, 2.8, 0.3), Vector3(0, T + 8.8, avant + 0.05), "or")
 	_bloc(Vector3(4.4, 7, 0.4), Vector3(0, T + 3.5, avant + 0.15), "bois", false)
-	_prisme(Vector3(4.4, 2.4, 0.4), Vector3(0, T + 8.2, avant + 0.15), "bois")
-	_bloc(Vector3(0.12, 7, 0.45), Vector3(0, T + 3.5, avant + 0.16), "or", false)
-	# Rosace et grandes fenêtres de la façade.
 	_quad(Vector2(6.4, 6.4), "rosace", Transform3D(Basis(), Vector3(0, T + 12.0, avant + 0.08)))
 	_tore(3.15, 3.55, Vector3(0, T + 12.0, avant + 0.1), "or", Basis(Vector3.RIGHT, PI * 0.5))
-	for s in [-1.0, 1.0]:
-		_bloc(Vector3(2.6, 8.4, 0.25), Vector3(s * 5.2, T + 5.0, avant + 0.05), "pierre", false)
-		_ogive(Vector2(1.8, 6.0), Vector3(s * 5.2, T + 4.6, avant + 0.2), Basis())
-	_bloc(Vector3(20.4, 0.35, 0.6), Vector3(0, T + 15.0, avant + 0.2), "or", false)
-
-	# Tour centrale, flèche et cristal d'or.
 	_bloc(Vector3(6, 10, 6), Vector3(0, T + 20, z + 2), "marbre", false)
-	_bloc(Vector3(6.4, 0.3, 6.4), Vector3(0, T + 25.1, z + 2), "or", false)
-	_lot(_octogone(), "marbre", _t(Vector3(0, T + 27.5, z + 2), Vector3(1, 5, 1)))
 	_cone(Vector3(5.6, 10, 5.6), Vector3(0, T + 35, z + 2), "toit")
-	for k in 4:
-		var a := PI * 0.5 * k
-		_ogive(Vector2(1.3, 4.5), Vector3(0, T + 19.5, z + 2) + _ry(a) * Vector3(0, 0, 3.02), _ry(a))
-	var cristal := SphereMesh.new()
-	cristal.radial_segments = 4
-	cristal.rings = 1
-	cristal.radius = 1.2
-	cristal.height = 4.0
-	_objet(cristal, "or_lumineux", Transform3D(Basis(), Vector3(0, T + 42.2, z + 2)))
-	_lumiere(Vector3(0, T + 42.2, z + 4), Color("ffc060"), 3.0, 40.0)
-
-	# Les ailes de papillon en vitrail, de part et d'autre de la flèche, légèrement repliées vers l'arrière.
 	for s in [-1.0, 1.0]:
 		var pivot := Node3D.new()
 		pivot.position = Vector3(0, T + 22, z + 2)
@@ -321,31 +439,18 @@ func _monument() -> void:
 		add_child(pivot)
 		var aile := _quad(Vector2(22, 28), "vitrail_aile", Transform3D(Basis.from_scale(Vector3(s, 1, 1)), Vector3(s * 14.0, 0, 0)), pivot)
 		aile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
-		# Antennes.
-		_colonne(0.18, 7.0, Vector3(s * 1.8, T + 31.5, z + 2.5), "or")
-		_lumiere(Vector3(s * 12, T + 20, z + 9), Color("ff9a5a"), 1.8, 24.0)
-	_lumiere(Vector3(0, T + 11.5, avant + 3), Color("d58cff"), 1.0, 10.0)
-
-	# Parvis : cyprès et massifs.
-	for s in [-1.0, 1.0]:
-		for x in [8.0, 18.0]:
-			_cypres(Vector3(s * x, T, avant + 2.8), 6.5)
+		_lumiere_monument(Vector3(s * 12, T + 20, z + 9), Color("ff9a5a"), 1.8, 24.0)
+	_lumiere_monument(Vector3(0, T + 11.5, avant + 3), Color("d58cff"), 1.0, 10.0)
+	for nom in ["vitrail_aile", "rosace", "vitrail"]:
+		if _mat(nom) is ShaderMaterial:
+			vitraux.append(_mat(nom))
 
 
 ## Fenêtre en ogive : vitrail rectangulaire + pointe, dans un encadrement de pierre.
-## `pos` = centre de la partie rectangulaire ; la fenêtre regarde vers +Z de `base`.
 func _ogive(taille: Vector2, pos: Vector3, base: Basis) -> void:
 	_bloc(Vector3(taille.x + 0.5, taille.y + 0.4, 0.2), pos + base * Vector3(0, 0, -0.08), "pierre", false, base)
 	_prisme(Vector3(taille.x + 0.5, taille.x * 0.9 + 0.25, 0.2), pos + base * Vector3(0, taille.y * 0.5 + taille.x * 0.45 + 0.1, -0.08), "pierre", base)
 	_quad(taille, "vitrail", Transform3D(base, pos + base * Vector3(0, 0, 0.04)))
-	_prisme(Vector3(taille.x, taille.x * 0.8, 0.06), pos + base * Vector3(0, taille.y * 0.5 + taille.x * 0.4, 0.02), "vitrail", base)
-
-
-var _octogone_cache: CylinderMesh
-func _octogone() -> CylinderMesh:
-	if _octogone_cache == null:
-		_octogone_cache = _cylindre(2.6, 3.0, 1.0, 8)
-	return _octogone_cache
 
 
 func _viaducs_et_cascades() -> void:
@@ -364,6 +469,7 @@ func _viaducs_et_cascades() -> void:
 		tablier.size = Vector3(3.5, 0.4, 66)
 		_solide(tablier, Transform3D(Basis(), Vector3(x, T - 0.2, -5)))
 		_objet(_boite_unite, "dalles", _t(Vector3(x, T - 0.04, -5), Vector3(3.5, 0.1, 66)))
+		_bloc(Vector3(3.9, 0.35, 66), Vector3(x, T - 0.25, -5), "marbre", false)   # corniche du viaduc
 		# Belvédère au bout du viaduc.
 		_objet(_cylindre(4.0, 4.4, T, 32), "pierre", Transform3D(Basis(), Vector3(x, T * 0.5, 31)))
 		_objet(_cylindre(4.0, 4.0, 0.1, 32), "dalles", Transform3D(Basis(), Vector3(x, T - 0.04, 31)))
@@ -372,23 +478,38 @@ func _viaducs_et_cascades() -> void:
 		socle.height = T
 		_solide(socle, Transform3D(Basis(), Vector3(x, T * 0.5, 31)))
 
-		# Falaise et cascades derrière le viaduc.
-		_bloc(Vector3(24, 18, 40), Vector3(s * 58, 9, -18), "roche", false)
-		for i in 8:
-			var taille := Vector3(_hasard.randf_range(6, 12), _hasard.randf_range(6, 16), _hasard.randf_range(6, 12))
-			var p := Vector3(s * _hasard.randf_range(47, 53), _hasard.randf_range(2, 12), _hasard.randf_range(-36, 0))
-			var b := Basis.from_euler(Vector3(_hasard.randf_range(-0.3, 0.3), _hasard.randf_range(0, TAU), _hasard.randf_range(-0.3, 0.3)))
+		# Falaise rocheuse et cascades derrière le viaduc.
+		for i in 7:
+			var taille := Vector3(_hasard.randf_range(8, 16), _hasard.randf_range(10, 22), _hasard.randf_range(8, 14))
+			var p := Vector3(s * _hasard.randf_range(57, 64), _hasard.randf_range(4, 14), _hasard.randf_range(-40, 4))
+			var b := Basis.from_euler(Vector3(_hasard.randf_range(-0.35, 0.35), _hasard.randf_range(0, TAU), _hasard.randf_range(-0.35, 0.35)))
 			_bloc(taille, p, "roche", false, b)
+		# Gros rochers arrondis qui cassent les arêtes des blocs, au pied et au sommet de la falaise.
+		for i in 34:
+			var taille := Vector3(_hasard.randf_range(6, 13), _hasard.randf_range(5, 11), _hasard.randf_range(6, 13))
+			var p := Vector3(s * _hasard.randf_range(47, 62), _hasard.randf_range(0, 19), _hasard.randf_range(-40, 4))
+			_lot(_rocher(), "roche", _t(p, taille, Basis.from_euler(Vector3(_hasard.randf_range(-0.5, 0.5), _hasard.randf() * TAU, 0))))
 		for c in [[-6.0, 6.0], [-24.0, 8.0], [-14.0, 3.5]]:
 			_quad(Vector2(c[1], 18), "cascade", Transform3D(_ry(-s * PI * 0.5), Vector3(s * 45.6, 9.2, c[0])))
 			_disque_eau(4.5, Vector3(s * 44.5, 0.12, c[0]))
 			for r in 5:
 				var a := _hasard.randf() * TAU
 				_boule(Vector3.ONE * _hasard.randf_range(0.8, 1.6), Vector3(s * 44.5 + cos(a) * 4.6, 0.3, c[0] + sin(a) * 4.6), "roche")
-		_glycine(Vector3(s * 54, 18, -6))
-		_glycine(Vector3(s * 61, 18, -28))
+		_glycine_fleurie(Vector3(s * 54, 18, -6), 1.3)
+		_glycine_fleurie(Vector3(s * 61, 18, -28), 1.3)
 		_cypres(Vector3(s * 50, 18, -34), 7.0)
 		_cypres(Vector3(s * 66, 18, -10), 8.0)
+
+
+var _rocher_cache: SphereMesh
+func _rocher() -> SphereMesh:
+	if _rocher_cache == null:
+		_rocher_cache = SphereMesh.new()
+		_rocher_cache.radius = 0.5
+		_rocher_cache.height = 1.0
+		_rocher_cache.radial_segments = 22
+		_rocher_cache.rings = 11
+	return _rocher_cache
 
 
 func _balustrades() -> void:
@@ -417,35 +538,92 @@ func _balustrades() -> void:
 			_balustrade(c + Vector3(d * 3.7, 0, 0), Vector3(s * X_VIADUC + d * 1.6, T, 27.6))
 
 
+# ---------------------------------------------------------------- lanternes
+
 func _lanternes() -> void:
-	var allumees: Array[Vector3] = []
+	var pieds: Array[Vector3] = []
 	for s in [-1.0, 1.0]:
 		for z in [26.0, 18.0, 8.0, -4.0, -16.0]:
-			allumees.append(Vector3(s * 31.0, 0, z))
-		allumees.append(Vector3(s * 6.0, 0, 31.0))
-		allumees.append(Vector3(s * 13.4, 0, -20.0))
-	var eteintes: Array[Vector3] = []   # éclat seulement, sans lumière, pour ménager le mobile
-	for s in [-1.0, 1.0]:
-		eteintes.append(Vector3(s * 4.0, T, -36.5))
+			pieds.append(Vector3(s * 31.0, 0, z))
+		pieds.append(Vector3(s * 6.0, 0, 31.0))
+		pieds.append(Vector3(s * 13.4, 0, -20.0))
+		pieds.append(Vector3(s * 4.0, T, -36.5))
 		for z in [20.0, 0.0, -20.0]:
-			eteintes.append(Vector3(s * (X_VIADUC + 1.2), T, z))
-		eteintes.append(Vector3(s * X_VIADUC, T, 31.0))
-	for p in allumees:
-		_lanterne(p)
-		_lumiere(p + Vector3(0, 3.95, 0), Color("ffbf6a"), 1.5, 9.0)
-	for p in eteintes:
-		_lanterne(p)
+			pieds.append(Vector3(s * (X_VIADUC + 1.2), T, z))
+		pieds.append(Vector3(s * X_VIADUC, T, 31.0))
+	for p in pieds:
+		_lanterne_doree(p)
+
+
+## Lanterne de fer forgé et d'or, tête vitrée hexagonale. Sa lumière est éteinte au départ.
+func _lanterne_doree(p: Vector3) -> void:
+	_bloc(Vector3(0.55, 0.35, 0.55), p + Vector3(0, 0.175, 0), "fer", false)
+	_bloc(Vector3(0.42, 0.25, 0.42), p + Vector3(0, 0.47, 0), "or", false)
+	_colonne(0.2, 0.5, p + Vector3(0, 0.84, 0), "fer")
+	_colonne(0.14, 2.6, p + Vector3(0, 2.3, 0), "fer")
+	_boule(Vector3(0.24, 0.14, 0.24), p + Vector3(0, 1.1, 0), "or")
+	_boule(Vector3(0.22, 0.12, 0.22), p + Vector3(0, 3.55, 0), "or")
+	_bloc(Vector3(0.58, 0.06, 0.58), p + Vector3(0, 3.68, 0), "or", false, _ry(PI * 0.25))
+	# Tête : montants dorés, toit en pointe, fleuron.
+	for k in 6:
+		var a := TAU * k / 6.0
+		_colonne(0.035, 0.66, p + Vector3(cos(a) * 0.25, 4.02, sin(a) * 0.25), "or")
+	_cone(Vector3(0.78, 0.42, 0.78), p + Vector3(0, 4.56, 0), "fer")
+	_colonne(0.7, 0.05, p + Vector3(0, 4.36, 0), "or")
+	_boule(Vector3(0.14, 0.22, 0.14), p + Vector3(0, 4.86, 0), "or")
+	lanternes.append({"position": p + Vector3(0, 4.0, 0), "lumiere": null})
+	var forme := CylinderShape3D.new()
+	forme.radius = 0.25
+	forme.height = 4.0
+	_solide(forme, Transform3D(Basis(), p + Vector3(0, 2.0, 0)))
+
+
+## Verres (un seul MultiMesh, lumière par instance) et lumières des lanternes.
+func _lanternes_terminer() -> void:
+	var verre := CylinderMesh.new()
+	verre.top_radius = 0.27
+	verre.bottom_radius = 0.2
+	verre.height = 0.62
+	verre.radial_segments = 6
+	verre.rings = 1
+	verres_lanternes = MultiMesh.new()
+	verres_lanternes.transform_format = MultiMesh.TRANSFORM_3D
+	verres_lanternes.use_custom_data = true
+	verres_lanternes.mesh = verre
+	verres_lanternes.instance_count = lanternes.size()
+	for i in lanternes.size():
+		var l: Dictionary = lanternes[i]
+		verres_lanternes.set_instance_transform(i, Transform3D(Basis(), l["position"] + Vector3(0, 0.02, 0)))
+		verres_lanternes.set_instance_custom_data(i, Color(0, 0, 0, randf()))
+		if etape >= 3:
+			var o := OmniLight3D.new()
+			o.light_color = Color("ffb35c")
+			o.light_energy = 0.0
+			o.omni_range = 11.0
+			o.omni_attenuation = 1.3
+			o.light_size = 0.2
+			o.light_volumetric_fog_energy = 2.5
+			o.light_specular = 0.8
+			o.position = l["position"]
+			add_child(o)
+			l["lumiere"] = o
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "VerresLanternes"
+	mmi.multimesh = verres_lanternes
+	mmi.material_override = _mat("verre_lanterne")
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 
 
 # ---------------------------------------------------------------- végétation
 
 func _vegetation() -> void:
 	for s in [-1.0, 1.0]:
-		for z in [30.0, 3.0, -16.0]:
-			_glycine(Vector3(s * 28.5, 0, z))
-		_glycine(Vector3(s * 34.0, T, -42.0))
-		_glycine(Vector3(s * 34.0, T, -70.0))
-		_glycine(Vector3(s * 22.0, T, -74.0))
+		for z in [29.0, 3.0, -15.0]:
+			_glycine_fleurie(Vector3(s * 27.5, 0, z), 1.15 if z > 20.0 else 1.0)
+		_glycine_fleurie(Vector3(s * 34.0, T, -42.0), 1.1)
+		_glycine_fleurie(Vector3(s * 34.0, T, -70.0), 1.2)
+		_glycine_fleurie(Vector3(s * 22.0, T, -74.0), 1.0)
 		# Massifs fleuris le long des balustrades.
 		var zm := 31.0
 		while zm > -32.0:
@@ -460,168 +638,234 @@ func _vegetation() -> void:
 		_massif(Vector3(x, 0, 32.4))
 
 
+## Glycine : tronc noueux, couronne de feuilles et de fleurs (cartes), longues grappes pendantes.
+## `taille` agrandit tout l'arbre. Les cartes sont réunies dans deux MultiMesh à la fin.
+func _glycine_fleurie(pied: Vector3, taille := 1.0) -> void:
+	if etape < 2:
+		_glycine(pied)
+		return
+	var points := [pied]
+	var p := pied
+	for etage in [Vector3(0.5, 1.8, 0.5), Vector3(0.9, 1.6, 0.9), Vector3(1.1, 1.2, 1.1)]:
+		p = p + Vector3(_hasard.randf_range(-etage.x, etage.x), etage.y, _hasard.randf_range(-etage.z, etage.z)) * taille
+		points.append(p)
+	var rayons := [0.42, 0.32, 0.24]
+	for i in 3:
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i + 1]
+		_segment(a - (b - a).normalized() * 0.1, b + (b - a).normalized() * 0.1, rayons[i] * 2 * taille, "ecorce")
+	var tronc := CylinderShape3D.new()
+	tronc.radius = 0.45
+	tronc.height = 3.0
+	_solide(tronc, Transform3D(Basis(), pied + Vector3(0, 1.5, 0)))
 
-# ---------------------------------------------------------------- lieux de la Cité
-
-func _lieux_de_la_cite() -> void:
-	# La Scène des danses : le kiosque importé s'il existe (on y monte par ses marches), sinon une estrade.
-	if maillage_modele(M_KIOSQUE):
-		_kiosque(Vector3(-20, 0, 24))
-	else:
-		_estrade(Vector3(-21, 0, 22))
-	_lieux_suite()
-
-
-## Kiosque octogonal tourné vers la fontaine. Plancher à 26,7 % de la hauteur du modèle,
-## marches côté façade (+Z du modèle) : une rampe invisible permet d'y monter en marchant.
-func _kiosque(pied: Vector3) -> void:
-	var m := maillage_modele(M_KIOSQUE)
-	var boite := m.get_aabb()
-	var s := 10.5 / boite.size.x
-	var vers := (FONTAINE - pied)
-	vers.y = 0.0
-	var base := _ry(atan2(vers.x, vers.z))
-	_modele(M_KIOSQUE, base * Basis.from_scale(Vector3.ONE * s), pied)
-	var plancher := (-0.272 - boite.position.y) * s
-	var centre := pied + base * Vector3(0, 0, (-0.17 - boite.get_center().z) * s)
-	var socle := CylinderShape3D.new()
-	socle.radius = 0.74 * s
-	socle.height = plancher
-	_solide(socle, Transform3D(Basis(), centre + Vector3(0, plancher * 0.5, 0)))
-	var debut := (0.58 - boite.get_center().z) * s
-	var fin := debut + 3.4
-	var longueur := sqrt((fin - debut) ** 2 + plancher ** 2)
-	var pente := atan2(plancher, fin - debut)
-	var b_rampe := base * Basis(Vector3.RIGHT, pente)
-	_solide(_boite(Vector3(3.6, 0.4, longueur)), Transform3D(b_rampe, pied + base * Vector3(0, plancher * 0.5, (debut + fin) * 0.5) - b_rampe.y * 0.2))
-	_lumiere(centre + Vector3(0, plancher + 3.2, 0), Color("ffc27a"), 1.6, 11.0)
-	_etiquette("Scène des danses", centre + Vector3(0, plancher + 7.5, 0), 44)
-
-
-func _boite(taille: Vector3) -> BoxShape3D:
-	var b := BoxShape3D.new()
-	b.size = taille
-	return b
-
-
-func _estrade(scene: Vector3) -> void:
-	_objet(_cylindre(4.5, 4.7, 0.3, 40), "pierre", Transform3D(Basis(), scene + Vector3(0, 0.15, 0)))
-	_tore(4.35, 4.6, scene + Vector3(0, 0.3, 0), "or")
-	var poteaux: Array[Vector3] = []
-	for i in 6:
-		var a := TAU * i / 6.0
-		var p := scene + Vector3(cos(a), 0, sin(a)) * 5.0
-		poteaux.append(p)
-		_colonne(0.18, 3.2, p + Vector3(0, 1.6, 0), "fer", true)
-		_boule(Vector3.ONE * 0.35, p + Vector3(0, 3.3, 0), "or_lumineux")
-	for i in 6:
-		var a: Vector3 = poteaux[i] + Vector3(0, 3.1, 0)
-		var b: Vector3 = poteaux[(i + 1) % 6] + Vector3(0, 3.1, 0)
-		for k in 8:
-			var t := (k + 0.5) / 8.0
-			_boule(Vector3.ONE * 0.13, a.lerp(b, t) - Vector3(0, sin(t * PI) * 0.6, 0), "or_lumineux")
-	_lumiere(scene + Vector3(0, 3.0, 0), Color("ffc27a"), 1.2, 9.0)
+	var centre: Vector3 = points[3] + Vector3(0, 0.6, 0) * taille
+	var rx := 3.6 * taille
+	var ry := 1.5 * taille
+	# Branches maîtresses vers le bord de la couronne.
+	for k in 4:
+		var a := TAU * (k + _hasard.randf() * 0.5) / 4.0
+		var bout := centre + Vector3(cos(a) * rx * 0.75, -0.2, sin(a) * rx * 0.75)
+		_segment(points[3], bout, 0.22 * taille, "ecorce")
+	# Couronne : touffes en cartes, plus nombreuses vers la surface.
+	var n := int(62 * taille * taille)
+	for i in n:
+		var d := Vector3(_hasard.randf_range(-1, 1), _hasard.randf_range(-1, 1), _hasard.randf_range(-1, 1))
+		if d.length() > 1.0 or d.length() < 0.01:
+			d = d.normalized() * _hasard.randf()
+		d = d.normalized() * pow(_hasard.randf(), 0.4)
+		var pos := centre + Vector3(d.x * rx, d.y * ry, d.z * rx)
+		var t := _hasard.randf_range(1.8, 2.8) * taille
+		var b := Basis.from_euler(Vector3(_hasard.randf_range(-1.2, 1.2), _hasard.randf() * TAU, _hasard.randf_range(-0.6, 0.6)))
+		_feuillages.append(Transform3D(b.scaled(Vector3.ONE * t), pos))
+		var dehors := (Vector3(d.x, d.y * 1.6 + 0.35, d.z)).normalized()
+		_feuillages_c.append(Color(dehors.x * 0.5 + 0.5, dehors.y * 0.5 + 0.5, dehors.z * 0.5 + 0.5, _hasard.randf()))
+	# Grappes pendantes sous la couronne.
+	var ng := int(75 * taille * taille)
+	for i in ng:
+		var a := _hasard.randf() * TAU
+		var r := sqrt(_hasard.randf()) * rx * 0.95
+		var bord := r / rx
+		var haut := centre + Vector3(cos(a) * r, -ry * (0.55 - 0.35 * bord * bord) * 0.9 + _hasard.randf_range(-0.2, 0.2), sin(a) * r)
+		var longueur := _hasard.randf_range(0.9, 2.1) * taille
+		var largeur := _hasard.randf_range(0.34, 0.46) * taille
+		var b := _ry(_hasard.randf() * TAU).scaled(Vector3(largeur, longueur, largeur))
+		_grappes.append(Transform3D(b, haut - Vector3(0, longueur * 0.5, 0)))
+		_grappes_c.append(Color(0, 0, 0, _hasard.randf()))
 
 
-func _lieux_suite() -> void:
-	# Le Tableau des quêtes.
-	var tableau := Vector3(21, 0, 24)
-	var tb := _ry(-0.6)
-	for c in [-1.4, 1.4]:
-		_colonne(0.16, 2.8, tableau + tb * Vector3(c, 1.4, 0), "bois")
-	_bloc(Vector3(3.2, 1.8, 0.15), tableau + Vector3(0, 1.8, 0), "bois", true, tb)
-	_prisme(Vector3(0.7, 0.5, 3.7), tableau + Vector3(0, 2.95, 0), "bois", tb * _ry(PI * 0.5))
-	for i in 6:
-		var d := Vector3(_hasard.randf_range(-1.2, 1.2), _hasard.randf_range(-0.6, 0.6), 0.09)
-		_bloc(Vector3(0.45, 0.55, 0.02), tableau + Vector3(0, 1.8, 0) + tb * d, "parchemin", false, tb * Basis(Vector3.BACK, _hasard.randf_range(-0.15, 0.15)))
+func _glycines_terminer() -> void:
+	if _feuillages.is_empty():
+		return
+	var feuille := ShaderMaterial.new()
+	feuille.shader = load("res://shaders/glycine.gdshader")
+	feuille.set_shader_parameter("mode", 0)
+	var grappe := ShaderMaterial.new()
+	grappe.shader = feuille.shader
+	grappe.set_shader_parameter("mode", 1)
+	materiaux_glycine = [feuille, grappe]
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	_multi("Feuillages", quad, feuille, _feuillages, _feuillages_c)
+	_multi("Grappes", _croix(), grappe, _grappes, _grappes_c)
+	_feuillages.clear()
+	_grappes.clear()
 
-	# Le Portail des papillons (voyage rapide).
-	var portail := Vector3(24, 0, -6)
-	_objet(_cylindre(2.8, 3.0, 0.3, 32), "pierre", Transform3D(Basis(), portail + Vector3(0, 0.15, 0)))
-	_tore(2.0, 2.45, portail + Vector3(0, 2.75, 0), "or", Basis(Vector3.BACK, PI * 0.5))
-	_quad(Vector2(4.1, 4.1), "portail", Transform3D(_ry(-PI * 0.5), portail + Vector3(0, 2.75, 0)))
-	for c in [-1.0, 1.0]:
-		_bloc(Vector3(0.6, 0.8, 0.6), portail + Vector3(0, 0.55, c * 2.3), "pierre")
-	_lumiere(portail + Vector3(-1.5, 2.75, 0), Color("ffc46a"), 1.5, 8.0)
 
-	# L'Atelier des tenues : une échoppe avec un auvent.
-	var atelier := Vector3(-24, 0, -6)
-	var ab := _ry(PI * 0.5)
-	_bloc(Vector3(5, 3.2, 3.5), atelier + Vector3(0, 1.6, 0), "crepi", true, ab)
-	_prisme(Vector3(4.0, 1.4, 5.6), atelier + Vector3(0, 3.9, 0), "toit", ab * _ry(PI * 0.5))
-	_bloc(Vector3(5.2, 0.12, 1.6), atelier + ab * Vector3(0, 2.7, 2.4), "fleurs_roses", false, ab * Basis(Vector3.RIGHT, 0.3))
-	_bloc(Vector3(3.0, 0.9, 0.6), atelier + ab * Vector3(0, 0.45, 2.1), "bois", false, ab)
-	_bloc(Vector3(1.6, 1.4, 0.1), atelier + ab * Vector3(0, 1.7, 1.8), "fenetre", false, ab)
+func _multi(nom: String, maillage: Mesh, mat: Material, t: Array[Transform3D], c: Array[Color]) -> MultiMeshInstance3D:
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_custom_data = true
+	multi.mesh = maillage
+	multi.instance_count = t.size()
+	for i in t.size():
+		multi.set_instance_transform(i, t[i])
+		multi.set_instance_custom_data(i, c[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = nom
+	mmi.multimesh = multi
+	mmi.material_override = mat
+	add_child(mmi)
+	return mmi
+
+
+## Deux quads unités croisés (grappes vues sous tous les angles).
+func _croix() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for a in [0.0, PI * 0.5]:
+		var u := Vector3(cos(a), 0, sin(a)) * 0.5
+		var n := Vector3(-sin(a), 0, cos(a))
+		var coins := [[-u + Vector3(0, 0.5, 0), Vector2(0, 0)], [u + Vector3(0, 0.5, 0), Vector2(1, 0)],
+				[u - Vector3(0, 0.5, 0), Vector2(1, 1)], [-u - Vector3(0, 0.5, 0), Vector2(0, 1)]]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(n)
+			st.set_uv(coins[k][1])
+			st.add_vertex(coins[k][0])
+	return st.commit()
 
 
 # ---------------------------------------------------------------- effets (étape 3)
 
 func _effets() -> void:
-	var halo := GradientTexture2D.new()
-	halo.fill = GradientTexture2D.FILL_RADIAL
-	halo.fill_from = Vector2(0.5, 0.5)
-	halo.fill_to = Vector2(1.0, 0.5)
-	var dg := Gradient.new()
-	dg.set_color(0, Color(1, 1, 1, 1))
-	dg.set_color(1, Color(1, 1, 1, 0))
-	halo.gradient = dg
-
-	# Papillons dorés qui volent sur la place et autour des ailes du monument.
+	# Papillons dorés qui volent autour des ailes du monument.
 	var papillon := ShaderMaterial.new()
 	papillon.shader = load("res://shaders/papillon.gdshader")
-	_particules(70, 14.0, Vector3(0, 4, 0), Vector3(32, 3.5, 30), _quad_maillage(0.3, papillon), Vector3.ZERO, 0.6)
-	_particules(40, 14.0, _centre_monument, Vector3(24, 14, 4), _quad_maillage(0.5, papillon), Vector3.ZERO, 0.8)
+	_particules(30, 14.0, _centre_monument, Vector3(24, 14, 4), _quad_maillage(0.5, papillon), Vector3.ZERO, 0.8)
 
-	# Poussière d'or qui flotte.
-	var etincelle := StandardMaterial3D.new()
-	etincelle.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	etincelle.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	etincelle.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	etincelle.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	etincelle.albedo_texture = halo
-	etincelle.albedo_color = Color(2.2, 1.6, 0.7)
-	_particules(180, 9.0, Vector3(0, 3, -6), Vector3(36, 4, 36), _quad_maillage(0.1, etincelle), Vector3(0, 0.06, 0), 0.25)
+	# Poussière d'or qui flotte dans la lumière.
+	var etincelle := _mat_halo(Color(2.2, 1.6, 0.7))
+	_particules(120, 9.0, Vector3(0, 3, -6), Vector3(36, 4, 36), _quad_maillage(0.07, etincelle), Vector3(0, 0.06, 0), 0.25)
 
-	# Pétales de glycine qui tombent.
-	var petale := StandardMaterial3D.new()
-	petale.albedo_color = Color("e2a6ee")
-	petale.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	petale.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var petales := _particules(110, 11.0, Vector3(0, 9, 0), Vector3(36, 2, 36), _quad_maillage(0.14, petale), Vector3(0, -0.35, 0), 0.5)
-	petales.angular_velocity_min = -160.0
-	petales.angular_velocity_max = 160.0
-	petales.angle_max = 360.0
+	# Pétales de glycine qui tombent (PlaceEveil les lance au palier 3).
+	petales = GPUParticles3D.new()
+	petales.name = "Petales"
+	petales.amount = 600
+	petales.lifetime = 12.0
+	petales.preprocess = 0.0
+	petales.position = Vector3(0, 9, 4)
+	petales.visibility_aabb = AABB(Vector3(-45, -12, -45), Vector3(90, 16, 90))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(36, 2, 34)
+	pm.gravity = Vector3(0.25, -0.45, 0.1)
+	pm.direction = Vector3(1, 0, 0.3)
+	pm.spread = 180.0
+	pm.initial_velocity_min = 0.1
+	pm.initial_velocity_max = 0.5
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -120.0
+	pm.angular_velocity_max = 120.0
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_scale = 6.0
+	pm.turbulence_influence_min = 0.05
+	pm.turbulence_influence_max = 0.15
+	pm.scale_min = 0.7
+	pm.scale_max = 1.3
+	pm.hue_variation_min = -0.04
+	pm.hue_variation_max = 0.04
+	petales.process_material = pm
+	var forme := GradientTexture2D.new()
+	forme.fill = GradientTexture2D.FILL_RADIAL
+	forme.fill_from = Vector2(0.5, 0.5)
+	forme.fill_to = Vector2(1.0, 0.5)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.add_point(0.7, Color(1, 1, 1, 1))
+	g.set_color(g.get_point_count() - 1, Color(1, 1, 1, 0))
+	forme.gradient = g
+	var mp := StandardMaterial3D.new()
+	mp.albedo_texture = forme
+	mp.albedo_color = Color("dba8f0")
+	mp.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mp.alpha_scissor_threshold = 0.5
+	mp.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mp.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mp.vertex_color_use_as_albedo = true
+	mp.backlight_enabled = true
+	mp.backlight = Color(0.5, 0.3, 0.5)
+	mp.roughness = 0.6
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.15)
+	q.material = mp
+	petales.draw_pass_1 = q
+	petales.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	petales.emitting = false
+	add_child(petales)
 
-	# Jets de la fontaine.
-	var goutte := StandardMaterial3D.new()
-	goutte.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	goutte.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	goutte.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	goutte.albedo_texture = halo
-	goutte.albedo_color = Color(1.4, 1.5, 1.7, 0.8)
-	var jet := _particules(140, 1.3, FONTAINE + Vector3(0, _hauteur_jet, 0), Vector3(0.05, 0.05, 0.05), _quad_maillage(0.09, goutte), Vector3(0, -9.8, 0), 0.0)
-	jet.direction = Vector3.UP
-	jet.spread = 14.0
-	jet.initial_velocity_min = 3.2
-	jet.initial_velocity_max = 3.8
+	_jets()
 
 	# Brume au pied des cascades.
-	var brume := StandardMaterial3D.new()
-	brume.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	brume.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	brume.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	brume.albedo_texture = halo
-	brume.albedo_color = Color(1, 0.92, 1, 0.22)
+	var brume := _mat_halo(Color(1, 0.92, 1, 0.2), false)
 	for s in [-1.0, 1.0]:
 		for z in [-6.0, -24.0, -14.0]:
-			_particules(14, 3.5, Vector3(s * 44.5, 0.8, z), Vector3(2.5, 0.4, 2.5), _quad_maillage(3.0, brume), Vector3(0, 0.25, 0), 0.4)
+			_particules(6, 3.5, Vector3(s * 44.5, 0.8, z), Vector3(2.5, 0.4, 2.5), _quad_maillage(4.0, brume), Vector3(0, 0.25, 0), 0.4)
 
-	# Reflets : une sonde capture la place une fois, pour les dalles brillantes et l'eau.
-	var sonde := ReflectionProbe.new()
-	sonde.size = Vector3(80, 30, 80)
-	sonde.position = Vector3(0, 6, -6)
-	sonde.update_mode = ReflectionProbe.UPDATE_ONCE
-	sonde.intensity = 0.7
-	sonde.interior = false
-	add_child(sonde)
 
+## Jets de la fontaine : un jet central et huit jets en arc depuis la margelle (arrêtés au départ).
+func _jets() -> void:
+	var goutte := _mat_halo(Color(1.3, 1.4, 1.6, 0.75), false)
+	goutte.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var maillage := _quad_maillage(0.11, goutte)
+	var central := _jet(maillage, 500, 1.35, FONTAINE + Vector3(0, _hauteur_jet, 0), Vector3.UP, 5.0, 5.8, 5.0)
+	jets_fontaine.append(central)
+	var r := DIAMETRE_FONTAINE * 0.44
+	var hauteur := DIAMETRE_FONTAINE / 1.9 * 1.174 * 0.17
+	for i in 8:
+		var a := TAU * (i + 0.5) / 8.0
+		var p := FONTAINE + Vector3(cos(a) * r, hauteur, sin(a) * r)
+		var vers := (FONTAINE - p)
+		vers.y = 0.0
+		var dir := (vers.normalized() * 0.55 + Vector3.UP).normalized()
+		jets_fontaine.append(_jet(maillage, 90, 1.0, p, dir, 4.6, 5.0, 3.0))
+
+
+func _jet(maillage: Mesh, nombre: int, duree: float, pos: Vector3, dir: Vector3, v0: float, v1: float, ecart: float) -> GPUParticles3D:
+	var j := GPUParticles3D.new()
+	j.amount = nombre
+	j.lifetime = duree
+	j.position = pos
+	j.visibility_aabb = AABB(Vector3(-8, -8, -8), Vector3(16, 16, 16))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = dir
+	pm.spread = ecart
+	pm.initial_velocity_min = v0
+	pm.initial_velocity_max = v1
+	pm.gravity = Vector3(0, -9.8, 0)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.4
+	var courbe := Curve.new()
+	courbe.add_point(Vector2(0, 0.6))
+	courbe.add_point(Vector2(0.7, 1.0))
+	courbe.add_point(Vector2(1, 0.4))
+	var ct := CurveTexture.new()
+	ct.curve = courbe
+	pm.scale_curve = ct
+	j.process_material = pm
+	j.draw_pass_1 = maillage
+	j.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	j.emitting = false
+	add_child(j)
+	return j

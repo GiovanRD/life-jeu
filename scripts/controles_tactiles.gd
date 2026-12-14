@@ -3,11 +3,13 @@ extends Control
 ## Commandes tactiles pour iPhone (elles marchent aussi à la souris sur PC) :
 ## - moitié gauche de l'écran : joystick qui apparaît sous le doigt ;
 ## - moitié droite : glisser pour tourner la caméra ;
-## - boutons ronds : sauter, changer de vue, carte, photo (et ceux du mode photo).
+## - sous le pouce droit : gros bouton « Attraper », avec « Élan » et « Saut » autour
+##   (ils appuient sur les actions `attraper`, `elan` et `sauter`, comme le clavier) ;
+## - en mode photo (ancien monde) : déclencheur, monter, descendre.
 ##
 ## Plusieurs doigts sont suivis en même temps (marcher ET regarder autour de soi).
-## Tout est dessiné en code, aux couleurs LIFE (violet et or), en attendant les icônes définitives.
-##
+## Sur PC (`tactile` faux), rien n'est dessiné : glisser à la souris tourne la caméra, et un clic court
+## (sans glisser) appuie sur `attraper`.
 ## Le joystick et le regard pilotent `pilote` s'il est donné (caméra du mode photo), sinon le joueur.
 
 signal bouton_appuye(nom: String)
@@ -15,12 +17,34 @@ signal bouton_appuye(nom: String)
 const RAYON_JOYSTICK := 85.0
 const RAYON_MANETTE := 38.0
 const SENSIBILITE_REGARD := 0.006
-const VIOLET_FOND := Color(0.18, 0.08, 0.26, 0.55)
+const VIOLET_FOND := Color(0.13, 0.06, 0.2, 0.62)
 const OR := Color("e8b44c")
-const BLANC_DOUX := Color(1, 1, 1, 0.85)
+const OR_CLAIR := Color("ffe6a3")
+const BLANC_DOUX := Color(1, 0.97, 0.92, 0.95)
+const ACTIONS := {"sauter": "sauter", "attraper": "attraper", "elan": "elan"}
+const CLIC_DISTANCE := 10.0     # au-delà, c'est un glisser (regard), pas un clic
+const CLIC_DUREE := 350         # ms
 
 var joueur: Joueur
 var pilote: Object = null
+## Boutons et joystick dessinés (écran tactile). Faux sur PC : la souris ne sert qu'à regarder.
+var tactile := true:
+	set(valeur):
+		tactile = valeur
+		_placer_boutons()
+## Marges de sécurité (encoche de l'iPhone, barre d'accueil) : gauche, haut, droite, bas.
+var marges := Vector4.ZERO:
+	set(valeur):
+		marges = valeur
+		_placer_boutons()
+## Recharge de l'élan : 1 = prêt, 0 = vient d'être utilisé (anneau autour du bouton).
+var recharge_elan := 1.0:
+	set(valeur):
+		if absf(valeur - recharge_elan) > 0.001:
+			if valeur >= 1.0 and recharge_elan < 1.0:
+				_eclat["elan"] = 1.0
+			recharge_elan = valeur
+			queue_redraw()
 ## "jeu" ou "photo" : change les boutons affichés.
 var mode := "jeu":
 	set(valeur):
@@ -41,7 +65,11 @@ var _centre_joystick := Vector2.ZERO
 var _position_manette := Vector2.ZERO
 var _doigts_regard := {}            # index du doigt -> dernière position
 var _doigts_boutons := {}           # index du doigt -> nom du bouton
+var _clics := {}                    # index du doigt -> [départ (ms), distance parcourue] (PC)
 var _boutons := {}                  # nom -> {centre, rayon, texte}
+var _enfoncement := {}              # nom -> 0..1 (animation d'appui)
+var _eclat := {}                    # nom -> 0..1 (éclat quand l'élan est rechargé)
+var _temps := 0.0
 
 
 func _ready() -> void:
@@ -56,71 +84,31 @@ func _cible() -> Object:
 
 
 func _placer_boutons() -> void:
-	var t := size
-	if mode == "photo":
+	var t := size - Vector2(marges.z, marges.w)
+	if not tactile:
+		_boutons = {}
+	elif mode == "photo":
 		_boutons = {
 			"declencher": {"centre": Vector2(t.x - 105, t.y - 110), "rayon": 56.0, "texte": "Photo"},
-			"monter": {"centre": Vector2(t.x - 225, t.y - 150), "rayon": 30.0, "texte": "Haut"},
-			"descendre": {"centre": Vector2(t.x - 225, t.y - 72), "rayon": 30.0, "texte": "Bas"},
+			"monter": {"centre": Vector2(t.x - 225, t.y - 150), "rayon": 34.0, "texte": "Haut"},
+			"descendre": {"centre": Vector2(t.x - 225, t.y - 72), "rayon": 34.0, "texte": "Bas"},
 		}
 	else:
+		var attraper := Vector2(t.x - 104, t.y - 108)
 		_boutons = {
-			"sauter": {"centre": Vector2(t.x - 110, t.y - 115), "rayon": 52.0, "texte": "Saut"},
-			"vue": {"centre": Vector2(t.x - 220, t.y - 70), "rayon": 36.0, "texte": "Vue"},
-			"carte": {"centre": Vector2(t.x - 62, 62), "rayon": 36.0, "texte": "Carte"},
-			"photo": {"centre": Vector2(t.x - 150, 62), "rayon": 36.0, "texte": "Photo"},
-			"reseau": {"centre": Vector2(t.x - 238, 62), "rayon": 36.0, "texte": "Amis"},
+			"attraper": {"centre": attraper, "rayon": 66.0, "texte": "Attraper"},
+			"sauter": {"centre": attraper + Vector2.from_angle(deg_to_rad(196)) * 136.0, "rayon": 44.0, "texte": "Saut"},
+			"elan": {"centre": attraper + Vector2.from_angle(deg_to_rad(254)) * 136.0, "rayon": 44.0, "texte": "Élan"},
 		}
 		if texte_action != "":
-			_boutons["action"] = {"centre": Vector2(t.x - 128, t.y - 248), "rayon": 44.0, "texte": texte_action}
-		if _combat_affiche:
-			# En garde : les boutons de combat prennent la place (le saut reste, plus petit).
-			_boutons.erase("vue")
-			_boutons.erase("action")
-			_boutons["attaque"] = {"centre": Vector2(t.x - 115, t.y - 120), "rayon": 58.0, "texte": "Attaque"}
-			_boutons["roulade"] = {"centre": Vector2(t.x - 250, t.y - 72), "rayon": 40.0, "texte": "Roulade"}
-			_boutons["parade"] = {"centre": Vector2(t.x - 238, t.y - 190), "rayon": 40.0, "texte": "Parade"}
-			_boutons["sauter"] = {"centre": Vector2(t.x - 92, t.y - 262), "rayon": 34.0, "texte": "Saut"}
-			_boutons["special"] = {"centre": Vector2(t.x - 362, t.y - 110), "rayon": 38.0, "texte": _texte_special()}
-			_boutons["cible"] = {"centre": Vector2(t.x - 205, t.y - 300), "rayon": 30.0, "texte": "Cible"}
-			_boutons["choix_special"] = {"centre": Vector2(t.x - 425, t.y - 185), "rayon": 26.0, "texte": "Choix"}
+			_boutons["action"] = {"centre": attraper + Vector2(-250, -10), "rayon": 44.0, "texte": texte_action}
 	_centre_joystick = _centre_joystick_repos()
 	_position_manette = _centre_joystick
 	queue_redraw()
 
 
-var _combat_affiche := false
-var _minuterie_combat := 0.0
-
-
-## Les boutons de combat apparaissent quand le joueur est en garde (monstre proche).
-func _process(delta: float) -> void:
-	_minuterie_combat -= delta
-	if _minuterie_combat > 0.0:
-		return
-	_minuterie_combat = 0.25
-	var garde := mode == "jeu" and joueur != null and joueur.combat != null and joueur.combat.en_garde
-	if garde != _combat_affiche:
-		_combat_affiche = garde
-		_placer_boutons()
-	elif garde and _boutons.has("special") and _boutons["special"]["texte"] != _texte_special():
-		_boutons["special"]["texte"] = _texte_special()
-		queue_redraw()
-
-
-func _texte_special() -> String:
-	if joueur == null or joueur.combat == null:
-		return "Spécial"
-	var nom := joueur.combat.nom_special_choisie()
-	if nom == "":
-		return "Niv. 2"
-	var id: String = CombatJoueur.SPECIALES[joueur.combat.special_choisie]["id"]
-	var reste: float = joueur.combat.recharges.get(id, 0.0)
-	return "%ds" % ceili(reste) if reste > 0.0 else nom.get_slice(" ", 0)
-
-
 func _centre_joystick_repos() -> Vector2:
-	return Vector2(150, size.y - 140)
+	return Vector2(marges.x + 150, size.y - marges.w - 140)
 
 
 func _input(evenement: InputEvent) -> void:
@@ -148,14 +136,16 @@ func _doigt_pose(index: int, position_doigt: Vector2) -> void:
 			get_viewport().set_input_as_handled()
 			queue_redraw()
 			return
-	# 2) Moitié gauche : joystick.
-	if position_doigt.x < size.x * 0.45 and _doigt_joystick == -1:
+	# 2) Moitié gauche : joystick (écran tactile seulement).
+	if tactile and position_doigt.x < size.x * 0.45 and _doigt_joystick == -1:
 		_doigt_joystick = index
 		_centre_joystick = position_doigt
 		_position_manette = position_doigt
 	# 3) Ailleurs : regard.
 	else:
 		_doigts_regard[index] = position_doigt
+		if not tactile:
+			_clics[index] = [Time.get_ticks_msec(), 0.0]
 	get_viewport().set_input_as_handled()
 	queue_redraw()
 
@@ -169,6 +159,8 @@ func _doigt_glisse(index: int, position_doigt: Vector2, deplacement: Vector2) ->
 		queue_redraw()
 	elif _doigts_regard.has(index):
 		_doigts_regard[index] = position_doigt
+		if _clics.has(index):
+			_clics[index][1] += deplacement.length()
 		if _cible():
 			_cible().tourner_camera(deplacement, SENSIBILITE_REGARD)
 	else:
@@ -178,16 +170,33 @@ func _doigt_glisse(index: int, position_doigt: Vector2, deplacement: Vector2) ->
 
 func _doigt_leve(index: int) -> void:
 	if index == _doigt_joystick:
-		relacher_tout()
-		return
+		_doigt_joystick = -1
+		_centre_joystick = _centre_joystick_repos()
+		_position_manette = _centre_joystick
+		var c := _cible()
+		if c:
+			c.direction_joystick = Vector2.ZERO
 	elif _doigts_boutons.has(index):
 		_relacher(_doigts_boutons[index])
 		_doigts_boutons.erase(index)
+	if _clics.has(index):
+		var clic: Array = _clics[index]
+		_clics.erase(index)
+		if clic[1] < CLIC_DISTANCE and Time.get_ticks_msec() - int(clic[0]) < CLIC_DUREE:
+			_clic_attraper()
 	_doigts_regard.erase(index)
 	queue_redraw()
 
 
-## Oublie tous les doigts (à l'ouverture de la carte, du mode photo…).
+## Clic court à la souris : un appui bref sur « attraper » (gardé deux images physiques).
+func _clic_attraper() -> void:
+	Input.action_press("attraper")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release("attraper")
+
+
+## Oublie tous les doigts (à l'ouverture d'un menu, du mode photo…).
 func relacher_tout() -> void:
 	_doigt_joystick = -1
 	_centre_joystick = _centre_joystick_repos()
@@ -199,69 +208,118 @@ func relacher_tout() -> void:
 		_relacher(_doigts_boutons[i])
 	_doigts_boutons.clear()
 	_doigts_regard.clear()
+	_clics.clear()
 	queue_redraw()
 
 
 func _appuyer(nom: String) -> void:
+	_enfoncement[nom] = 1.0
+	if ACTIONS.has(nom):
+		Input.action_press(ACTIONS[nom])
+		return
 	match nom:
-		"sauter":
-			Input.action_press("sauter")
-		"vue":
-			if joueur:
-				joueur.basculer_vue()
 		"action":
 			if joueur:
 				joueur.basculer_monture()
 		"monter", "descendre":
 			if pilote:
 				pilote.vertical = 1.0 if nom == "monter" else -1.0
-		"attaque":
-			Input.action_press("attaquer")
-		"parade":
-			Input.action_press("parer")
-		"roulade":
-			Input.action_press("rouler")
-		"special":
-			if joueur:
-				joueur.combat.lancer_special(joueur.combat.special_choisie)
-		"choix_special":
-			if joueur:
-				joueur.combat.changer_special()
-		"cible":
-			if joueur:
-				joueur.combat.basculer_cible()
 		_:
 			bouton_appuye.emit(nom)
 
 
 func _relacher(nom: String) -> void:
-	if nom == "sauter":
-		Input.action_release("sauter")
-	elif nom in ["attaque", "parade", "roulade"]:
-		Input.action_release({"attaque": "attaquer", "parade": "parer", "roulade": "rouler"}[nom])
+	if ACTIONS.has(nom):
+		Input.action_release(ACTIONS[nom])
 	elif nom in ["monter", "descendre"] and pilote:
 		pilote.vertical = 0.0
 
 
+func _process(delta: float) -> void:
+	_temps += delta
+	var anime := false
+	for nom in _enfoncement.keys():
+		if not _doigts_boutons.values().has(nom):
+			_enfoncement[nom] = move_toward(_enfoncement[nom], 0.0, delta * 6.0)
+		anime = anime or _enfoncement[nom] > 0.0
+	for nom in _eclat.keys():
+		_eclat[nom] = move_toward(_eclat[nom], 0.0, delta * 2.5)
+		anime = anime or _eclat[nom] > 0.0
+	if anime or recharge_elan < 1.0 or _boutons.has("attraper"):
+		queue_redraw()
+
+
 func _draw() -> void:
+	if not tactile:
+		return
 	# Joystick : socle + manette.
-	draw_circle(_centre_joystick, RAYON_JOYSTICK, VIOLET_FOND)
-	draw_arc(_centre_joystick, RAYON_JOYSTICK, 0, TAU, 64, Color(OR, 0.8), 3.0, true)
-	draw_circle(_position_manette, RAYON_MANETTE, Color(1, 1, 1, 0.7))
-	draw_arc(_position_manette, RAYON_MANETTE, 0, TAU, 48, OR, 2.0, true)
+	var actif := _doigt_joystick != -1
+	for i in 3:
+		draw_circle(_centre_joystick + Vector2(0, 4), RAYON_JOYSTICK + 6 - i * 3, Color(0, 0, 0, 0.07))
+	draw_circle(_centre_joystick, RAYON_JOYSTICK, Color(VIOLET_FOND, 0.7 if actif else 0.5))
+	draw_arc(_centre_joystick, RAYON_JOYSTICK, 0, TAU, 64, Color(OR, 0.85), 3.0, true)
+	draw_arc(_centre_joystick, RAYON_JOYSTICK - 10, 0, TAU, 64, Color(OR, 0.2), 1.5, true)
+	for k in 4:
+		var d := Vector2.from_angle(k * PI / 2.0)
+		var p := _centre_joystick + d * (RAYON_JOYSTICK - 20)
+		draw_colored_polygon(PackedVector2Array([p + d * 7, p + d.orthogonal() * 7, p - d.orthogonal() * 7]), Color(OR_CLAIR, 0.6))
+	draw_circle(_position_manette + Vector2(0, 3), RAYON_MANETTE, Color(0, 0, 0, 0.25))
+	draw_circle(_position_manette, RAYON_MANETTE, Color(0.85, 0.8, 0.9, 0.75))
+	draw_circle(_position_manette - Vector2(8, 10), RAYON_MANETTE * 0.45, Color(1, 1, 1, 0.35))
+	draw_arc(_position_manette, RAYON_MANETTE, 0, TAU, 48, OR, 2.5, true)
 
 	# Boutons.
-	var police := ThemeDB.fallback_font
+	var police: Font = ThemeLife.police_grasse()
 	for nom: String in _boutons:
 		var bouton: Dictionary = _boutons[nom]
-		var appuye := _doigts_boutons.values().has(nom)
-		var fond := Color(0.35, 0.15, 0.5, 0.75) if appuye else VIOLET_FOND
-		if nom == "declencher":
-			fond = Color(1, 1, 1, 0.9) if appuye else Color(1, 1, 1, 0.55)
-		draw_circle(bouton.centre, bouton.rayon, fond)
-		draw_arc(bouton.centre, bouton.rayon, 0, TAU, 64, OR, 3.0, true)
-		var taille_texte := 18 if bouton.rayon > 40.0 else 15
-		var couleur := Color("3b1d5c") if nom == "declencher" else BLANC_DOUX
+		var e: float = _enfoncement.get(nom, 0.0)
+		var r: float = bouton.rayon * (1.0 - 0.1 * e)
+		var c: Vector2 = bouton.centre
+		var principal := nom == "attraper" or nom == "declencher"
+		for i in 4:
+			draw_circle(c + Vector2(0, 5), r + 8 - i * 3, Color(0, 0, 0, 0.07))
+		var fond := VIOLET_FOND.lerp(Color(0.45, 0.22, 0.6, 0.85), e)
+		if principal:
+			fond = Color(0.2, 0.08, 0.3, 0.72).lerp(Color(0.6, 0.35, 0.7, 0.9), e)
+		draw_circle(c, r, fond)
+		if principal:
+			var halo := 0.5 + 0.5 * sin(_temps * 2.4)
+			draw_arc(c, r + 5, 0, TAU, 64, Color(OR, 0.15 + 0.2 * halo), 4.0, true)
+		draw_arc(c, r, 0, TAU, 64, OR_CLAIR if e > 0.0 else OR, 3.5 if principal else 3.0, true)
+		draw_arc(c, r - 7, 0, TAU, 64, Color(OR, 0.25), 1.5, true)
+		if nom == "elan":
+			_dessiner_recharge(c, r)
+		_dessiner_icone(nom, c + Vector2(0, -r * 0.18), r)
+		var taille_texte := 19 if principal else 15
 		var largeur := police.get_string_size(bouton.texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte).x
-		draw_string(police, bouton.centre + Vector2(-largeur / 2.0, taille_texte * 0.35), bouton.texte,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte, couleur)
+		var pos := c + Vector2(-largeur / 2.0, r * 0.52)
+		draw_string_outline(police, pos, bouton.texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte, 5, Color(0.08, 0.02, 0.12, 0.9))
+		draw_string(police, pos, bouton.texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte, BLANC_DOUX)
+
+
+func _dessiner_recharge(c: Vector2, r: float) -> void:
+	if recharge_elan < 1.0:
+		draw_circle(c, r - 2, Color(0, 0, 0, 0.35))
+		draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * recharge_elan, 48, Color(OR_CLAIR, 0.9), 5.0, true)
+	var eclat: float = _eclat.get("elan", 0.0)
+	if eclat > 0.0:
+		draw_arc(c, r + 4 + (1.0 - eclat) * 16.0, 0, TAU, 48, Color(OR_CLAIR, eclat), 4.0, true)
+
+
+func _dessiner_icone(nom: String, c: Vector2, r: float) -> void:
+	var o := Color(OR_CLAIR, 0.95)
+	match nom:
+		"attraper":
+			var b := 0.7 + 0.3 * absf(sin(_temps * 4.0))
+			ThemeLife.dessiner_papillon(self, c - Vector2(0, 4), r * 0.42, OR, b, Color(0.3, 0.12, 0.05))
+		"elan":
+			for k in 2:
+				var x := c.x - 10 + k * 12
+				draw_polyline(PackedVector2Array([Vector2(x - 6, c.y - 11), Vector2(x + 6, c.y), Vector2(x - 6, c.y + 11)]), o, 4.0, true)
+		"sauter":
+			draw_polyline(PackedVector2Array([c + Vector2(-12, 6), c + Vector2(0, -8), c + Vector2(12, 6)]), o, 4.0, true)
+			draw_polyline(PackedVector2Array([c + Vector2(-12, -4), c + Vector2(0, -18), c + Vector2(12, -4)]), Color(o, 0.5), 3.0, true)
+		"monter":
+			draw_polyline(PackedVector2Array([c + Vector2(-10, 5), c + Vector2(0, -6), c + Vector2(10, 5)]), o, 3.5, true)
+		"descendre":
+			draw_polyline(PackedVector2Array([c + Vector2(-10, -5), c + Vector2(0, 6), c + Vector2(10, -5)]), o, 3.5, true)

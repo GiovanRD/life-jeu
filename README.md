@@ -4,6 +4,19 @@ Jeu 3D de la communauté Discord **LIFE**, fait avec **Godot 4**.
 Un monde ouvert autour de la Cité de la Chrysalide, une histoire solo en 5 chapitres (un membre par chapitre),
 puis du multijoueur. Cibles : iPhone, PC et navigateur web.
 
+## Tester le jeu (sans rien installer)
+
+1. Se connecter à GitHub avec un compte invité sur ce dépôt.
+2. Ouvrir la page **[Dernière version à tester](https://github.com/GiovanRD/life-jeu/releases/tag/derniere-version)**
+   et télécharger `LIFE_Windows.zip` (pas « Source code »).
+3. Dézipper tout le dossier, puis lancer `LIFE.exe` (PC Windows).
+
+Cette page est mise à jour toute seule à chaque envoi sur `main` : GitHub vérifie que le jeu démarre, puis fabrique
+la version Windows (`.github/workflows/version-testeurs.yml`). Pour jouer ensemble, tout le monde doit avoir la même version.
+Un problème ? Le signaler dans l'onglet **Issues**, avec le numéro de version écrit sur la page.
+
+Pour envoyer une modification : `outils/publier.ps1 -Message "Ce qui change"`.
+
 ## Ouvrir le projet
 
 1. Installer **Godot 4.7.2 stable** (version « Standard », pas .NET) : <https://godotengine.org/download/archive/4.7.2-stable/>

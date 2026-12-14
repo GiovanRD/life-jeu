@@ -57,6 +57,21 @@ const SELLE_AVANT := 0.22            # le cavalier est un peu en avant du milieu
 const DISTANCE_MONTER := 3.6
 const CHUTE_MAX := 25.0               # sécurité : plus bas que le dernier sol connu, on y revient
 
+# Démo (papillons de lumière) : élan, double saut, planer, geste d'attraper, juice.
+const ELAN_DUREE := 0.25
+const ELAN_VITESSE := 11.0
+const ELAN_RECHARGE := 0.9
+const DOUBLE_SAUT := 4.9
+const PLANER_CHUTE := 1.4             # vitesse de descente en planant (m/s)
+const PLANER_VITESSE := 8.5
+const RECHARGE_ATTRAPER := 0.24
+const DUREE_GESTE := 0.32
+const CHUTE_LOURDE := 9.0             # vitesse d'impact (m/s) au-delà de laquelle l'atterrissage secoue
+const COYOTE := 0.1                   # on peut encore sauter un instant après avoir quitté le sol
+const TAMPON_SAUT := 0.12             # un saut demandé juste avant de toucher le sol est gardé
+const RAIDEUR_RESSORT := 320.0        # écrasement / étirement du corps
+const AMORTI_RESSORT := 16.0
+
 ## Direction donnée par le joystick tactile (x = droite, y = vers l'arrière), longueur de 0 à 1.
 var direction_joystick := Vector2.ZERO
 var premiere_personne := false
@@ -98,19 +113,43 @@ var _cheval: Node3D
 var _anim_cheval: AnimationPlayer
 var _noms_cheval := {}          # rôle (repos, marche, galop, saut) -> nom réel de l'animation
 var _dernier_sol := Vector3.INF
-## Le combat (épée, bouclier, roulade, parade…) : voir combat/combat_joueur.gd.
-var combat: CombatJoueur
 var _attente_sol := 0.0
+
+# Démo
+var _elan_t := 0.0
+var _elan_recharge := 0.0
+## Recharge de l'élan pour l'interface : 0 = vient d'être utilisé, 1 = prêt.
+var elan_pret: float:
+	get:
+		return clampf(1.0 - _elan_recharge / ELAN_RECHARGE, 0.0, 1.0)
+var _elan_dir := Vector3.FORWARD
+var _elan_en_l_air := false
+var _sauts := 0                 # 0 au sol, 1 après le saut, 2 après le double saut
+var _plane := false
+var _coyote := 0.0
+var _tampon_saut := 0.0
+var _attraper_recharge := 0.0
+var _ressort_y := 0.0           # écart d'échelle verticale du corps (+ étiré, - écrasé)
+var _ressort_v := 0.0
+var _fov_base := 70.0
+var _temps_pas := 0.0
+var _geste: GesteBras
+var _geste_t := 1.0
+var _ailes_planer: Node3D
+var _ailes_maillages: Array[MeshInstance3D] = []
+var _ailes_tween: Tween
+var _trainee: ImmediateMesh
+var _trainee_points: Array[Vector3] = []
+var _trainee_vie := 0.0
+var _etincelles_elan: CPUParticles3D
+var _nuee_cache: Nuee
 
 
 func _ready() -> void:
 	add_to_group("joueur")   # les figurants (habitants, animaux) le retrouvent ainsi
 	_construire_corps()
 	_construire_camera()
-	combat = CombatJoueur.new()
-	combat.name = "Combat"
-	combat.joueur = self
-	add_child(combat)
+	_construire_effets()
 
 
 func _physics_process(delta: float) -> void:
@@ -120,6 +159,12 @@ func _physics_process(delta: float) -> void:
 		entree = direction_joystick
 	if not controle_actif:
 		entree = Vector2.ZERO
+	_elan_recharge = maxf(0.0, _elan_recharge - delta)
+	_attraper_recharge = maxf(0.0, _attraper_recharge - delta)
+	_tampon_saut = maxf(0.0, _tampon_saut - delta)
+	_coyote = COYOTE if is_on_floor() else maxf(0.0, _coyote - delta)
+	var sol_avant := is_on_floor()
+	var vy_avant := velocity.y
 
 	# Déplacement relatif à la caméra : « avancer » = vers où l'on regarde au moment où l'on part.
 	# Tant qu'on garde le doigt (ou la touche), le repère des commandes reste le même, même si la caméra
@@ -140,51 +185,86 @@ func _physics_process(delta: float) -> void:
 	var vitesse_max := VITESSE_COURSE if vite else VITESSE_MARCHE
 	if a_cheval:
 		vitesse_max = CHEVAL_GALOP if vite else CHEVAL_PAS
-	var en_combat := combat != null and combat.actif()
-	if en_combat and combat.vitesse_max(vite) > 0.0:
-		vitesse_max = combat.vitesse_max(vite)
+	# Planer : en l'air, en descendant, saut maintenu : chute lente et un peu plus de vitesse.
+	var saut_tenu := controle_actif and Input.is_action_pressed("sauter")
+	var plane := not a_cheval and not is_on_floor() and velocity.y < 0.0 and saut_tenu \
+			and _temps_en_l_air > 0.25 and _elan_t <= 0.0
+	if plane != _plane:
+		_plane = plane
+		_montrer_ailes(plane)
+	if plane:
+		vitesse_max = maxf(vitesse_max, PLANER_VITESSE * minf(direction.length() / 0.85, 1.0))
 	var cible := direction * vitesse_max
 	var acceleration := CHEVAL_ACCELERATION if a_cheval else ACCELERATION
-	if en_combat:
-		# En combat : départs et arrêts nets, et la roulade ou l'élan des coups prennent la main.
-		var imposee: Variant = combat.vitesse_imposee(direction)
-		if imposee != null:
-			cible = imposee
-			acceleration = 80.0
-		elif combat.en_garde:
-			acceleration = 45.0
+	if not is_on_floor() and not a_cheval:
+		acceleration *= 0.7     # un peu moins de contrôle en l'air
 	velocity.x = move_toward(velocity.x, cible.x, acceleration * delta)
 	velocity.z = move_toward(velocity.z, cible.z, acceleration * delta)
 
-	if is_on_floor():
-		if controle_actif and Input.is_action_just_pressed("sauter") and (not en_combat or combat.peut_sauter()):
-			_saute = true
-			if a_cheval:
-				velocity.y = CHEVAL_SAUT
-				_jouer_cheval("saut", 0.1)
-			else:
-				velocity.y = FORCE_SAUT
-				_anim.play("Regular_Jump", 0.1)
-				_anim.seek(SAUT_DECOLLAGE, true)
-				_anim.speed_scale = 1.0
-	else:
-		velocity.y -= _gravite * delta
+	# Élan : 0,25 s à 11 m/s dans la direction voulue (ou devant soi), une fois par saut en l'air.
+	if controle_actif and not a_cheval and _action_pressee("elan") and _elan_recharge <= 0.0 \
+			and (is_on_floor() or not _elan_en_l_air):
+		_lancer_elan(direction)
+	if _elan_t > 0.0:
+		_elan_t -= delta
+		velocity.x = _elan_dir.x * ELAN_VITESSE
+		velocity.z = _elan_dir.z * ELAN_VITESSE
+		velocity.y = maxf(velocity.y, 0.0) if not is_on_floor() else velocity.y
+		var nuee := _nuee()
+		if nuee:
+			nuee.attraper(global_position + Vector3(0, 1.1, 0), _elan_dir, true)
+
+	if controle_actif and Input.is_action_just_pressed("sauter"):
+		_tampon_saut = TAMPON_SAUT
+	if _tampon_saut > 0.0 and (is_on_floor() or _coyote > 0.0):
+		_tampon_saut = 0.0
+		_coyote = 0.0
+		_saute = true
+		_sauts = 1
+		if a_cheval:
+			velocity.y = CHEVAL_SAUT
+			_jouer_cheval("saut", 0.1)
+		else:
+			velocity.y = FORCE_SAUT
+			_anim.play("Regular_Jump", 0.1)
+			_anim.seek(SAUT_DECOLLAGE, true)
+			_anim.speed_scale = 1.0
+			_ressort_v += 3.2      # étirement
+			if Son.instance:
+				Son.instance.jouer("saut", global_position)
+	elif _tampon_saut > 0.0 and not is_on_floor() and not a_cheval and _sauts < 2 and _coyote <= 0.0:
+		_double_saut()
+	if not is_on_floor():
+		var g := _gravite
+		if _plane:
+			g *= 0.35
+			velocity.y = move_toward(velocity.y, -PLANER_CHUTE, 14.0 * delta) if velocity.y < -PLANER_CHUTE else velocity.y - g * delta
+		elif _elan_t <= 0.0:
+			velocity.y -= g * delta
 
 	move_and_slide()
 	_surveiller_chute(delta)
+	if is_on_floor():
+		_elan_en_l_air = false
+		if not sol_avant:
+			_atterrir(vy_avant)
+		if _sauts > 0 and velocity.y <= 0.0:
+			_sauts = 0
+	_ressort(delta)
+	_pas(delta)
+
+	if controle_actif and _action_pressee("attraper") and _attraper_recharge <= 0.0 and pose == "":
+		attraper()
 	if a_cheval:
 		_animer_cheval()
 		_animer_pose(delta)
 	elif pose == "":
-		if not (en_combat and combat.animer(delta)):
-			_animer(delta)
+		_animer(delta)
 	else:
 		_animer_pose(delta)
 
 	# Le corps se tourne vers la direction de marche (ou suit le regard en première personne).
-	if en_combat and combat.orienter(delta):
-		pass
-	elif premiere_personne:
+	if premiere_personne:
 		_modele.rotation.y = _pivot_lacet.rotation.y
 	elif direction.length() > 0.1:
 		var angle := atan2(-direction.x, -direction.z)
@@ -193,15 +273,16 @@ func _physics_process(delta: float) -> void:
 	if controle_actif and Input.is_action_just_pressed("interagir"):
 		basculer_monture()
 
-	if not (en_combat and combat.verrouille()):
-		_recentrer_camera(delta, direction)
+	_recentrer_camera(delta, direction)
 
 	# En pleine course, la caméra s'ouvre un peu : sensation de vitesse.
 	var vitesse := Vector2(velocity.x, velocity.z).length()
 	var fov_cible := 70.0 + clampf((vitesse - VITESSE_MARCHE) / (VITESSE_COURSE - VITESSE_MARCHE), 0.0, 1.0) * 8.0
 	if not cheval.is_empty():
 		fov_cible = 72.0 + clampf((vitesse - CHEVAL_PAS) / (CHEVAL_GALOP - CHEVAL_PAS), 0.0, 1.0) * 12.0
-	camera.fov = lerpf(camera.fov, fov_cible, 4.0 * delta)
+	if _plane:
+		fov_cible += 5.0
+	_fov_base = lerpf(_fov_base, fov_cible, 4.0 * delta)
 
 	if controle_actif and Input.is_action_just_pressed("changer_vue"):
 		basculer_vue()
@@ -221,26 +302,6 @@ func etat_animation() -> Array:
 	if _anim.current_animation == "":
 		return [&"", 0.0, 1.0]
 	return [StringName(_anim.current_animation), _anim.current_animation_position, _anim.speed_scale]
-
-
-func lecteur() -> AnimationPlayer:
-	return _anim
-
-
-func squelette() -> Skeleton3D:
-	return _squelette
-
-
-## Orientation (lacet) de la caméra.
-func lacet_camera() -> float:
-	return _pivot_lacet.rotation.y
-
-
-## Tourne doucement la caméra vers `angle` (cible verrouillée en combat).
-func viser_camera(angle: float, delta: float) -> void:
-	_pivot_lacet.rotation.y = lerp_angle(_pivot_lacet.rotation.y, angle, minf(1.0, 5.0 * delta))
-	_pivot_tangage.rotation.x = lerpf(_pivot_tangage.rotation.x, -0.22, minf(1.0, 3.0 * delta))
-	_lacet_commandes = _pivot_lacet.rotation.y
 
 
 func tourner_corps(angle: float) -> void:
@@ -289,6 +350,265 @@ func _recentrer_camera(delta: float, direction: Vector3) -> void:
 	var k := 1.0 - exp(-VITESSE_RECENTRAGE * montee * delta)
 	_pivot_lacet.rotation.y = lerp_angle(_pivot_lacet.rotation.y, cible, k)
 	_pivot_tangage.rotation.x = lerpf(_pivot_tangage.rotation.x, TANGAGE_REPOS, k * 0.5)
+
+
+# ---------------------------------------------------------------- démo : mouvements et juice
+
+## Vrai si l'action existe (elle est créée par Entrees) et vient d'être pressée.
+func _action_pressee(action: String) -> bool:
+	return InputMap.has_action(action) and Input.is_action_just_pressed(action)
+
+
+func _nuee() -> Nuee:
+	if _nuee_cache == null or not is_instance_valid(_nuee_cache):
+		_nuee_cache = get_tree().get_first_node_in_group("nuee") as Nuee
+	return _nuee_cache
+
+
+func _lancer_elan(direction: Vector3) -> void:
+	_elan_dir = direction.normalized() if direction.length() > 0.1 else regard()
+	_elan_t = ELAN_DUREE
+	_elan_recharge = ELAN_RECHARGE
+	if not is_on_floor():
+		_elan_en_l_air = true
+	_modele.rotation.y = atan2(-_elan_dir.x, -_elan_dir.z)
+	_ressort_v -= 2.0
+	_trainee_vie = ELAN_DUREE + 0.35
+	_etincelles_elan.emitting = true
+	get_tree().create_timer(ELAN_DUREE, false).timeout.connect(func() -> void: _etincelles_elan.emitting = false)
+	if Juice.instance:
+		Juice.instance.coup_fov(10.0, 0.45)
+		Juice.instance.secousse(0.1)
+		Juice.instance.vibrer(15)
+	if Son.instance:
+		Son.instance.jouer("elan", global_position)
+
+
+func _double_saut() -> void:
+	_tampon_saut = 0.0
+	_sauts = 2
+	velocity.y = DOUBLE_SAUT
+	_ressort_v += 4.0
+	_saute = true
+	_anim.play("Regular_Jump", 0.05)
+	_anim.seek(SAUT_ENVOL, true)
+	_eclat_au_sol(global_position + Vector3(0, 0.1, 0), 16, 2.2, false)
+	if Juice.instance:
+		Juice.instance.coup_fov(3.0, 0.3)
+		Juice.instance.vibrer(12)
+	if Son.instance:
+		Son.instance.jouer("double_saut", global_position)
+
+
+func _atterrir(vy: float) -> void:
+	var impact := -vy
+	if impact < 2.0:
+		return
+	_ressort_v -= clampf(impact * 0.55, 1.0, 7.0)
+	if _plane:
+		_plane = false
+		_montrer_ailes(false)
+	var lourd := impact > CHUTE_LOURDE
+	_eclat_au_sol(global_position + Vector3(0, 0.05, 0), 30 if lourd else 12, 3.2 if lourd else 1.6, true)
+	if Son.instance:
+		Son.instance.jouer("atterrir", global_position, 1.0, 0.0 if lourd else -6.0)
+	if lourd and Juice.instance:
+		Juice.instance.secousse(clampf(0.2 + (impact - CHUTE_LOURDE) * 0.05, 0.2, 0.5))
+		Juice.instance.vibrer(40)
+		Juice.instance.micro_arret(0.04)
+
+
+## Écrasement et étirement : un ressort sur l'échelle verticale du corps (le volume est conservé).
+func _ressort(delta: float) -> void:
+	var a := -RAIDEUR_RESSORT * _ressort_y - AMORTI_RESSORT * _ressort_v
+	_ressort_v += a * delta
+	_ressort_y = clampf(_ressort_y + _ressort_v * delta, -0.4, 0.4)
+	if _elan_t > 0.0:
+		_ressort_y = lerpf(_ressort_y, -0.06, 0.3)    # étiré vers l'avant pendant l'élan
+	var y := 1.0 + _ressort_y
+	var xz := 1.0 / sqrt(maxf(y, 0.2))
+	_modele.scale = Vector3(xz, y, xz)
+
+
+func _pas(delta: float) -> void:
+	var v := Vector2(velocity.x, velocity.z).length()
+	if not is_on_floor() or v < 1.5 or not cheval.is_empty():
+		_temps_pas = 0.0
+		return
+	_temps_pas -= delta
+	if _temps_pas <= 0.0:
+		_temps_pas = clampf(1.5 / v, 0.26, 0.5)
+		if Son.instance:
+			Son.instance.jouer("pas", global_position, randf_range(0.9, 1.1), -10.0)
+
+
+## Geste d'attraper : le corps se tourne vers le papillon le plus proche devant soi (aide à la visée),
+## le bras balaie l'air, et Nuee décide de la capture.
+func attraper() -> bool:
+	_attraper_recharge = RECHARGE_ATTRAPER
+	var depuis := global_position + Vector3(0, 1.2, 0)
+	var dir := regard()
+	var touche := false
+	var nuee := _nuee()
+	if nuee:
+		var cible := nuee.meilleure_cible(depuis, dir, false, 1.2)
+		if cible:
+			var d := cible.global_position - global_position
+			if Vector2(d.x, d.z).length() > 0.05:
+				_modele.rotation.y = atan2(-d.x, -d.z)
+				dir = Vector3(d.x, 0, d.z).normalized()
+				# Petit pas vers le papillon.
+				velocity += dir * 2.5
+		touche = nuee.attraper(depuis, dir, false)
+	_geste_t = 0.0
+	_ressort_v -= 1.2
+	if not touche and Son.instance:
+		Son.instance.jouer("elan", global_position, 1.8, -14.0)
+	return touche
+
+
+func _montrer_ailes(oui: bool) -> void:
+	if _ailes_planer == null:
+		return
+	if _ailes_tween:
+		_ailes_tween.kill()
+	_ailes_tween = create_tween().set_trans(Tween.TRANS_BACK if oui else Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if oui:
+		_ailes_planer.visible = true
+		_ailes_tween.tween_property(_ailes_planer, "scale", Vector3.ONE, 0.3).from(Vector3.ONE * 0.05)
+		if Son.instance:
+			Son.instance.jouer("planer", global_position, 1.0, -4.0)
+	else:
+		_ailes_tween.tween_property(_ailes_planer, "scale", Vector3.ONE * 0.05, 0.18)
+		_ailes_tween.tween_callback(func() -> void: _ailes_planer.visible = false)
+
+
+func _process(delta: float) -> void:
+	# Champ de vision : base (vitesse, planer) + coups de FOV du juice.
+	if camera:
+		camera.fov = _fov_base + (Juice.instance.fov_extra if Juice.instance else 0.0)
+	# Geste du bras.
+	if _geste:
+		if _geste_t < 1.0:
+			_geste_t = minf(1.0, _geste_t + delta / DUREE_GESTE)
+		_geste.t = _geste_t
+		_geste.influence = sin(PI * _geste_t) if _geste_t < 1.0 else 0.0
+		_geste.active = _geste_t < 1.0
+	# Ailes de lumière en planant : battement lent et ample.
+	if _ailes_planer and _ailes_planer.visible:
+		var a := 0.55 + 0.35 * sin(Time.get_ticks_msec() / 1000.0 * 5.5)
+		for m in _ailes_maillages:
+			m.set_instance_shader_parameter("battement", a)
+	_dessiner_trainee(delta)
+
+
+## Traînée de l'élan : un voile de lumière vertical qui suit le corps puis s'efface.
+func _dessiner_trainee(delta: float) -> void:
+	if _trainee == null:
+		return
+	_trainee_vie = maxf(0.0, _trainee_vie - delta)
+	if _elan_t > 0.0:
+		_trainee_points.push_front(global_position)
+		if _trainee_points.size() > 14:
+			_trainee_points.pop_back()
+	elif not _trainee_points.is_empty() and _trainee_vie < 0.3:
+		_trainee_points.pop_back()
+	_trainee.clear_surfaces()
+	if _trainee_points.size() < 2:
+		return
+	_trainee.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var n := _trainee_points.size()
+	for i in n:
+		var k := 1.0 - float(i) / (n - 1)
+		var c := Color(1, 1, 1, k * 0.8 * clampf(_trainee_vie / 0.3, 0.0, 1.0))
+		var p := _trainee_points[i]
+		_trainee.surface_set_color(c)
+		_trainee.surface_add_vertex(p + Vector3(0, 0.25 + 0.2 * (1.0 - k), 0))
+		_trainee.surface_set_color(c)
+		_trainee.surface_add_vertex(p + Vector3(0, 1.55 - 0.2 * (1.0 - k), 0))
+	_trainee.surface_end()
+
+
+func _eclat_au_sol(ou: Vector3, nombre: int, vitesse: float, poussiere: bool) -> void:
+	var p := PapillonLumiere.creer_etincelles(nombre, Color(2.2, 1.5, 0.6) if poussiere else Color(1.8, 1.6, 1.0),
+			0.8 if poussiere else 0.6, 0.09 if poussiere else 0.07)
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	p.emission_ring_axis = Vector3.UP
+	p.emission_ring_radius = 0.35
+	p.emission_ring_inner_radius = 0.2
+	p.emission_ring_height = 0.05
+	p.direction = Vector3(1, 0.25 if poussiere else 0.0, 0)
+	p.spread = 180.0
+	p.flatness = 0.85
+	p.initial_velocity_min = vitesse * 0.5
+	p.initial_velocity_max = vitesse
+	p.damping_min = 3.0
+	p.damping_max = 5.0
+	p.gravity = Vector3(0, 0.3 if poussiere else -0.5, 0)
+	get_parent().add_child(p)
+	p.global_position = ou
+	p.emitting = true
+	get_tree().create_timer(1.5).timeout.connect(p.queue_free)
+
+
+func _construire_effets() -> void:
+	# Geste du bras (modificateur appliqué après les animations).
+	_geste = GesteBras.new()
+	_geste.active = false
+	_squelette.add_child(_geste)
+
+	# Ailes de lumière (planer), dans le dos.
+	_ailes_planer = Node3D.new()
+	_ailes_planer.position = Vector3(0, 1.32, 0.16)
+	_ailes_planer.visible = false
+	_modele.add_child(_ailes_planer)
+	var m := MeshInstance3D.new()
+	m.mesh = PapillonLumiere.maillage_ailes()
+	m.material_override = PapillonLumiere.materiau_ailes("dore")
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Le maillage a son corps le long de z : on le dresse (corps vertical, ailes vers les côtés).
+	m.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3.ONE * 0.95), Vector3.ZERO)
+	_ailes_planer.add_child(m)
+	_ailes_maillages.append(m)
+
+	# Traînée de l'élan.
+	_trainee = ImmediateMesh.new()
+	var mt := MeshInstance3D.new()
+	mt.mesh = _trainee
+	mt.material_override = PapillonLumiere.materiau_trainee("dore")
+	mt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mt.top_level = true
+	add_child(mt)
+	mt.global_transform = Transform3D.IDENTITY
+	_etincelles_elan = PapillonLumiere.creer_etincelles(40, Color(2.2, 1.6, 0.7), 0.6, 0.08)
+	_etincelles_elan.position = Vector3(0, 0.9, 0)
+	_etincelles_elan.emission_sphere_radius = 0.45
+	_etincelles_elan.emitting = false
+	add_child(_etincelles_elan)
+
+
+## Le bras droit balaie l'air devant le personnage (appliqué par-dessus l'animation en cours).
+## Directions dans le repère du squelette : x = gauche du personnage, y = haut, z = devant.
+class GesteBras extends SkeletonModifier3D:
+	var t := 1.0
+
+	func _process_modification() -> void:
+		_appliquer()
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		_appliquer()
+
+	func _appliquer() -> void:
+		var sq := get_skeleton()
+		if sq == null or t >= 1.0:
+			return
+		var k := ease(t, 0.5)
+		Joueur.orienter_os(sq, "Spine1", Vector3(0.0, 1.0, 0.15).lerp(Vector3(0.12, 1.0, 0.25), k))
+		Joueur.orienter_os(sq, "RightArm", Vector3(-0.85, 0.55, 0.2).lerp(Vector3(0.15, 0.25, 1.0), k))
+		Joueur.orienter_os(sq, "RightForeArm", Vector3(-0.6, 0.7, 0.4).lerp(Vector3(0.3, 0.1, 1.0), k))
+		Joueur.orienter_os(sq, "RightHand", Vector3(-0.3, 0.6, 0.7).lerp(Vector3(0.35, 0.0, 1.0), k))
 
 
 # ---------------------------------------------------------------- à cheval

@@ -7,3 +7,4 @@
 material = ExtResource("2_materiau")
 assets = ExtResource("1_textures")
 data_directory = "res://donnees_terrain"
+cast_shadows = 0

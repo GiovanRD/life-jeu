@@ -76,6 +76,7 @@ func construire() -> void:
 	if _kit:
 		_kit.terminer()
 	_terminer()
+	sans_ombres(self)   # la Cité est surtout cachée par les viaducs : ses ombres ne se voient pas
 
 
 # ---------------------------------------------------------------- plan

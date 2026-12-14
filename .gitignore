@@ -6,6 +6,9 @@
 *.env
 secrets/
 
+# Réglages personnels de Claude sur cette machine (les agents de .claude/agents, eux, sont partagés).
+.claude/settings.local.json
+
 # Exports (version web, iPhone…) : se regénèrent depuis Godot.
 export/
 export_web/

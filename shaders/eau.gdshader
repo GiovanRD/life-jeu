@@ -1,10 +1,14 @@
 // Eau des bassins : vaguelettes animées (relief calculé), reflet du ciel plus fort en angle rasant.
+// `agitation` : 0 = eau dormante (miroir sombre), 1 = eau vive (fontaine en marche), avec des ronds
+// concentriques autour du centre de la fontaine (`centre`, en coordonnées monde).
 shader_type spatial;
 
-uniform vec3 couleur_fond : source_color = vec3(0.16, 0.30, 0.42);
+uniform vec3 couleur_fond : source_color = vec3(0.10, 0.24, 0.34);
 uniform vec3 couleur_ciel : source_color = vec3(0.98, 0.72, 0.78);
 uniform float vitesse = 0.35;
 uniform float echelle = 1.0;
+uniform float agitation : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 centre = vec2(0.0, -8.0);
 
 varying vec3 pos_monde;
 
@@ -25,7 +29,10 @@ float bruit(vec2 p) {
 }
 
 float vagues(vec2 p, float t) {
-	return bruit(p * 2.0 * echelle + vec2(t, t * 0.6)) + bruit(p * 3.7 * echelle - vec2(t * 1.3, -t)) * 0.5;
+	float v = bruit(p * 2.0 * echelle + vec2(t, t * 0.6)) + bruit(p * 3.7 * echelle - vec2(t * 1.3, -t)) * 0.5;
+	float r = length(p - centre);
+	v += sin(r * 6.0 - t * 14.0) * 0.25 * agitation * smoothstep(9.0, 2.0, r);
+	return v * mix(0.15, 1.0, agitation);
 }
 
 void fragment() {
@@ -38,8 +45,9 @@ void fragment() {
 	vec3 n = normalize(vec3((h0 - hx) * 2.5, 1.0, (h0 - hz) * 2.5));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(couleur_fond, couleur_ciel, fresnel * 0.7);
-	ROUGHNESS = 0.04;
+	ALBEDO = mix(couleur_fond, couleur_ciel, fresnel * 0.5);
+	ROUGHNESS = 0.03;
+	METALLIC = 0.0;
 	SPECULAR = 0.9;
-	EMISSION = couleur_ciel * fresnel * 0.12;
+	EMISSION = couleur_ciel * fresnel * 0.08 * agitation;
 }

@@ -86,6 +86,13 @@ func _terminer() -> void:
 	_figurants.clear()
 
 
+## Coupe les ombres projetées de tout ce qui est sous `noeud` (décor lointain : les ombres coûtent cher
+## et ne se voient pas de la place).
+static func sans_ombres(noeud: Node) -> void:
+	for n in noeud.find_children("*", "GeometryInstance3D", true, false):
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 var _figurants: Array[Figurant] = []
 var _numero_figurant := 0
 
@@ -164,9 +171,11 @@ func _creer_materiaux() -> void:
 
 	var dalles := ShaderMaterial.new()
 	dalles.shader = load("res://shaders/dalles.gdshader")
+	dalles.set_shader_parameter("textures", false)   # la Grande Place y met ses textures de marbre
 	_m["dalles"] = dalles
 	var paves := ShaderMaterial.new()   # mêmes dalles, sans les incrustations d'or : routes et ponts
 	paves.shader = dalles.shader
+	paves.set_shader_parameter("textures", false)
 	paves.set_shader_parameter("incrustations", false)
 	paves.set_shader_parameter("taille_dalle", 1.0)
 	paves.set_shader_parameter("couleur_a", Color("e4d8d0"))

@@ -28,6 +28,7 @@ var _champ_pseudo: LineEdit
 var _champ_adresse: LineEdit
 var _etat_reseau: Label
 var _bouton_quitter_partie: Button
+var _carnet: CarnetEcran
 var _chat_visible := true
 var _masque := false
 var _en_photo := false
@@ -41,7 +42,7 @@ func _ready() -> void:
 
 	_etiquette_ips = _label(Vector2(16, 12), 16)
 	_aide = _label(Vector2(16, 40), 13)
-	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · E = monter/descendre de cheval · C = compagnon · M = carte · P = photo · J = jouer à plusieurs\nCombat : F = attaque (maintenir = coup lourd) · G = parade · G+F = coup de bouclier · Ctrl = roulade · Tab = cible · R = spéciale (T = changer, 1-4)"
+	_aide.text = "PC : ZQSD / flèches · glisser = caméra · Espace = saut · Maj = courir · V = vue · E = monter/descendre de cheval · C = compagnon · M = carte · P = photo · J = jouer à plusieurs · K = carnet des animaux\nCapture : approche-toi d'un animal pour l'effrayer ; à plusieurs, encerclez-le (le chiffre = joueurs nécessaires)"
 
 	carte = Carte.new()
 	carte.joueur = joueur
@@ -68,6 +69,58 @@ func _ready() -> void:
 	_message.offset_right = 400
 	_message.modulate.a = 0.0
 
+	_carnet = CarnetEcran.new()
+	_carnet.hide()
+	_carnet.ferme.connect(fermer_carnet)
+	add_child(_carnet)
+	var faune := get_parent().get_node_or_null("Faune") as Faune
+	if faune:
+		faune.attrape.connect(_sur_capture)
+		faune.apercu.connect(func(espece: String) -> void:
+			annoncer("Nouvel animal aperçu : %s (voir le carnet)" % Bestiaire.ESPECES[espece]["nom"], Color(1, 1, 1)))
+
+
+# ---------------------------------------------------------------- animaux
+
+func _sur_capture(espece: String, variante: String, par_moi: bool, nouvelle: bool) -> void:
+	var nom := Bestiaire.nom(espece, variante)
+	var rarete := Bestiaire.rarete(espece, variante)
+	var couleur: Color = Bestiaire.COULEUR_RARETE[rarete]
+	if par_moi:
+		var texte := "Attrapé : %s !" % nom
+		if rarete != "commune":
+			texte += "  (%s)" % rarete
+		if nouvelle:
+			texte += "\nNouveau dans le carnet !"
+		annoncer(texte, couleur)
+		_flash.color = Color(couleur, 0.35)
+		create_tween().tween_property(_flash, "color:a", 0.0, 0.6)
+	else:
+		annoncer("Tes amis ont attrapé : %s" % nom, couleur)
+
+
+func annoncer(texte: String, couleur := Color.WHITE) -> void:
+	_message.text = texte
+	_message.add_theme_color_override("font_color", couleur)
+	_message.modulate.a = 1.0
+	var t := create_tween()
+	t.tween_interval(2.8)
+	t.tween_property(_message, "modulate:a", 0.0, 0.6)
+
+
+func ouvrir_carnet() -> void:
+	controles.relacher_tout()
+	controles.hide()
+	joueur.controle_actif = false
+	_carnet.show()
+	_carnet.actualiser()
+
+
+func fermer_carnet() -> void:
+	_carnet.hide()
+	controles.show()
+	joueur.controle_actif = true
+
 
 func _process(_delta: float) -> void:
 	_etiquette_ips.text = "%d i/s" % Engine.get_frames_per_second()
@@ -90,7 +143,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_M:
 			if carte.visible:
 				fermer_carte()
-			elif not _en_photo and not _reseau_ouvert():
+			elif not _en_photo and not _reseau_ouvert() and not _carnet.visible:
 				ouvrir_carte()
 		KEY_J:
 			if _reseau_ouvert():
@@ -102,8 +155,15 @@ func _unhandled_input(e: InputEvent) -> void:
 				fermer_photo()
 			elif not carte.visible and not _reseau_ouvert():
 				ouvrir_photo()
+		KEY_K:
+			if _carnet.visible:
+				fermer_carnet()
+			elif not _en_photo and not carte.visible and not _reseau_ouvert():
+				ouvrir_carnet()
 		KEY_ESCAPE:
-			if _reseau_ouvert():
+			if _carnet.visible:
+				fermer_carnet()
+			elif _reseau_ouvert():
 				fermer_reseau()
 			elif carte.visible:
 				fermer_carte()
@@ -122,11 +182,7 @@ func changer_compagnon() -> void:
 	var especes := Chat.ESPECES.keys()
 	chat.espece = especes[(especes.find(chat.espece) + 1) % especes.size()]
 	_bouton_compagnon.text = "Compagnon : " + String(Chat.ESPECES[chat.espece]["nom"])
-	_message.text = "Ton compagnon : " + String(Chat.ESPECES[chat.espece]["nom"]).to_lower() + " ailé"
-	_message.modulate.a = 1.0
-	var t := create_tween()
-	t.tween_interval(1.8)
-	t.tween_property(_message, "modulate:a", 0.0, 0.6)
+	annoncer("Ton compagnon : " + String(Chat.ESPECES[chat.espece]["nom"]).to_lower() + " ailé")
 
 
 func _input(e: InputEvent) -> void:
@@ -144,6 +200,8 @@ func _sur_bouton(nom: String) -> void:
 			ouvrir_photo()
 		"reseau":
 			ouvrir_reseau()
+		"carnet":
+			ouvrir_carnet()
 		"declencher":
 			prendre_photo()
 
@@ -373,11 +431,7 @@ func prendre_photo() -> void:
 	# Petit flash blanc et message.
 	_flash.color.a = 0.85
 	create_tween().tween_property(_flash, "color:a", 0.0, 0.5)
-	_message.text = texte
-	_message.modulate.a = 1.0
-	var t := create_tween()
-	t.tween_interval(2.5)
-	t.tween_property(_message, "modulate:a", 0.0, 0.6)
+	annoncer(texte)
 
 
 func _masquer(oui: bool) -> void:

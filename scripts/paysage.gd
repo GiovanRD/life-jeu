@@ -30,6 +30,7 @@ func construire() -> void:
 	_terminer()
 	if etape >= 2:
 		_montagnes_lointaines()
+	sans_ombres(self)
 
 
 # ---------------------------------------------------------------- limite de la zone jouable

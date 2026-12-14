@@ -13,14 +13,17 @@ const SOURCE := "C:/Users/g.rocca-duringer/claude_environnement/jeu_life/documen
 ## mode : "" = simplification normale ; "grappe" = regroupement des sommets avec couleurs peintes sur
 ## les sommets (pour les modèles que la simplification normale ne sait pas réduire : feuillages, etc.,
 ## et pour les versions « de loin »), enregistré en .res ; "decouper" = un objet par élément d'une rangée.
-const CATHEDRALE := "Meshy_AI_Butterfly_Cathedral_at_Dawn_20261209_texture.glb"
+## Le monument papillon de la démo (modèle Meshy du 11/12/2026, 3,2 millions de triangles).
+## L'ancien : "Meshy_AI_Butterfly_Cathedral_at_Dawn_20261209_texture.glb".
+const CATHEDRALE := "Meshy_AI_monument_papillon_20261211_texture.glb"
 const PAVILLON_B := "Meshy_AI_Amethyst_Moon_Pavilion_20261105_texture (1).glb"
 const ATELIER := "Meshy_AI_Amethyst_Tide_Atelier_20261105_texture.glb"
 const CERISIER := "Meshy_AI_Blushing_Cherry_Tree_20261113_texture.glb"
 const CHENE := "Meshy_AI_fellable_oak_tree_3d_20261117_image-to-3d-texture.glb"
 const LISTE := [
-	[CATHEDRALE, "res://modeles/ville/cathedrale.glb", 45000, 2048, ""],
-	[CATHEDRALE, "res://modeles/ville/cathedrale_loin.res", 9000, 2048, "grappe"],
+	# Pièce maîtresse de la démo PC : plus de détail que les autres modèles.
+	[CATHEDRALE, "res://modeles/ville/cathedrale.glb", 160000, 4096, ""],
+	[CATHEDRALE, "res://modeles/ville/cathedrale_loin.res", 14000, 2048, "grappe"],
 	["Meshy_AI_juste_la_fontaine_du_milleu_sans_eaux_20261209_texture.glb", "res://modeles/ville/fontaine.glb", 22000, 2048, ""],
 	["Meshy_AI_Elven_Grand_Hall_3D_20261029_image-to-3d-texture_remesh_tri.glb", "res://modeles/ville/grand_hall.glb", 90000, 2048, ""],
 	["Meshy_AI_Elven_Grand_Hall_3D_20261029_image-to-3d-texture_remesh_tri.glb", "res://modeles/ville/grand_hall.res", 50000, 2048, "grappe"],

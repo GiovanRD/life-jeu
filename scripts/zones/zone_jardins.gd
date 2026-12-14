@@ -459,15 +459,6 @@ func _faune() -> void:
 		f.pauses = Vector2(6, 14)
 		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
 		f.montable = true
-	for i in 3:
-		var a := TAU * i / 3.0 + 0.4
-		var p := _v(Relief.JARDINS + Vector2(cos(a), sin(a)) * 95.0, 0.0)
-		var f := _figurant(ANIMAUX + "biche.glb", 1.4, Figurant.Genre.SAUVAGE, p)
-		f.rayon = 14.0
-		f.vitesse = 0.9
-		f.vitesse_fuite = 7.0
-		f.pauses = Vector2(5, 12)
-		f.anims = {"marche": ["Walk"], "repos": ["Idle", "Eating", "Idle_Headlow"], "fuite": ["Gallop"], "salut": []}
 	# Le jardinier passe de parterre en parterre.
 	var trajet: Array[Vector3] = []
 	for k in 5:

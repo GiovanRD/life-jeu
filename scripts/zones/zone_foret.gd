@@ -455,29 +455,9 @@ const ANIMS_RENARD := {"marche": ["Walk"], "repos": ["Idle", "Idle_2", "Idle_2_H
 const ANIMS_GENS := {"marche": ["Walk"], "repos": ["Idle", "Idle_Neutral", "Interact"], "fuite": ["Run"], "salut": ["Wave"]}
 
 
-## Biches et cerfs qui broutent dans les clairières (ils s'enfuient si l'on court vers eux), renards,
-## une herboriste près de la mare, un voyageur sur le sentier, un autre qui se repose au pied du Chêne.
+## Une herboriste près de la mare, un voyageur sur le sentier, un autre qui se repose au pied du Chêne.
+## (Les animaux sauvages, eux, apparaissent au hasard et peuvent être attrapés : voir faune/faune.gd.)
 func _faune() -> void:
-	for troupeau: Vector2 in [Vector2(-470, 40), Vector2(-505, -40), Vector2(-620, 60), Vector2(-560, -120)]:
-		var c := _v(troupeau, 0.0)
-		for k in 3 + _hasard.randi() % 2:
-			var cerf := k == 0 and _hasard.randf() < 0.7
-			var p := c + Vector3(_hasard.randf_range(-6, 6), 0, _hasard.randf_range(-6, 6))
-			var f := _figurant(ANIMAUX + ("cerf.glb" if cerf else "biche.glb"), 1.9 if cerf else _hasard.randf_range(1.3, 1.5), Figurant.Genre.SAUVAGE, p)
-			f.centre = c
-			f.rayon = 12.0
-			f.vitesse = 0.9
-			f.vitesse_fuite = 7.5
-			f.pauses = Vector2(4, 12)
-			f.anims = ANIMS_CERVIDES
-	for i in 4:
-		var p := _v(_point_au_hasard(Relief.FORET_RAYON - 30.0), 0.0)
-		var f := _figurant(ANIMAUX + "renard.glb", _hasard.randf_range(0.5, 0.6), Figurant.Genre.SAUVAGE, p)
-		f.rayon = 25.0
-		f.vitesse = 1.4
-		f.vitesse_fuite = 6.5
-		f.pauses = Vector2(2, 6)
-		f.anims = ANIMS_RENARD
 	# L'herboriste cueille près de la mare.
 	var h := _figurant(HABITANTS + "herboriste.glb", 1.8, Figurant.Genre.HABITANT, _v(Relief.MARE + Vector2(20, 6), 0.0))
 	h.rayon = 7.0

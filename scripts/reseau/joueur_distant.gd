@@ -25,7 +25,6 @@ var _pose := ""
 var _cheval: Node3D
 var _anim_cheval: AnimationPlayer
 var _cle_cheval := ""
-var _armes: Array = []
 
 
 func _ready() -> void:
@@ -40,12 +39,6 @@ func _ready() -> void:
 	for nom in ["Walking", "Running"]:
 		_anim.get_animation(nom).loop_mode = Animation.LOOP_LINEAR
 	_anim.play(Joueur.ATTENTES[0])
-	# Les gestes de combat et les armes (montrées seulement pendant les animations de combat).
-	_armes = CombatJoueur.equiper(_anim, _squelette)
-	for a: Node3D in _armes:
-		a.visible = false
-		for mi: MeshInstance3D in a.find_children("*", "MeshInstance3D", true, false):
-			mi.layers = 1
 
 	_etiquette = Label3D.new()
 	_etiquette.text = pseudo
@@ -77,9 +70,6 @@ func recevoir(p: Vector3, lacet: float, anim: StringName, temps: float, cadence:
 		return      # figé dans sa pose : les animations ne comptent pas
 	if anim == &"" or not _anim.has_animation(anim):
 		return
-	var en_combat := String(anim).begins_with("combat/")
-	for a: Node3D in _armes:
-		a.visible = en_combat
 	if _anim.current_animation != anim:
 		_anim.play(anim, 0.2)
 		_anim.seek(temps, true)

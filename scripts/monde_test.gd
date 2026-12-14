@@ -53,14 +53,12 @@ func _ready() -> void:
 	_joueur.set_physics_process(true)
 
 	_creer_nuages()
-	# Les trois dirigeables qui font le tour de la carte, et les monstres en bordure des régions.
-	var dirigeables := Dirigeables.new()
-	dirigeables.name = "Dirigeables"
-	add_child(dirigeables)
-	var monstres := Monstres.new()
-	monstres.name = "Monstres"
-	monstres.joueur = _joueur
-	add_child(monstres)
+	# Les animaux sauvages à attraper (voir faune/faune.gd).
+	var faune := Faune.new()
+	faune.name = "Faune"
+	faune.joueur = _joueur
+	faune.reseau = _reseau
+	add_child(faune)
 	# Le chat-papillon qui suit le joueur partout.
 	_chat = Chat.new()
 	_chat.name = "Chat"
