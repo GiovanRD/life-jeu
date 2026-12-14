@@ -137,5 +137,6 @@ Noms de sons disponibles pour `Son.jouer` : `attraper`, `attraper_irise`, `attra
 ## Tests
 
 - Test de logique sans fenêtre : voir `CLAUDE.md`.
-- Captures d'écran (autorisées par l'utilisateur) : `powershell -File outils/tester.ps1 -Capture <fichier.png> [-Delai 6] [-Vue "x,y,z,cx,cy,cz"] [-Etat jeu|titre|final] [-Energie 40]`.
+- **Aucune fenêtre pendant les tests** (demande de l'utilisateur, 14/12/2026) : `-Capture` est bloqué dans `tester.ps1`.
+- Captures d'écran (bloquées, seulement si l'utilisateur les autorise de nouveau) : `powershell -File outils/tester.ps1 -Capture <fichier.png> [-Delai 6] [-Vue "x,y,z,cx,cy,cz"] [-Etat jeu|titre|final] [-Energie 40]`.
   Toujours passer par `outils/tester.ps1` : il garantit qu'un seul Godot tourne à la fois.

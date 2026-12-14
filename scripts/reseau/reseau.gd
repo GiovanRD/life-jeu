@@ -53,6 +53,10 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_sur_connecte)
 	multiplayer.connection_failed.connect(_sur_echec)
 	multiplayer.server_disconnected.connect(_sur_hote_parti)
+	if joueur:
+		joueur.personnage_change.connect(func(id: String) -> void:
+			if en_ligne():
+				_personnage.rpc(id))
 
 
 static func nettoyer_pseudo(texte: String) -> String:
@@ -276,11 +280,21 @@ func _presenter(nom: String) -> void:
 	_changer_statut(statut)
 
 
+## Le personnage qu'il joue, envoyé à chaque nouvel arrivant et à chaque changement.
+@rpc("any_peer", "call_remote", "reliable")
+func _personnage(id_personnage: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if _pair_connu(id):
+		_distant(id).changer_personnage(Personnages.valider(id_personnage.left(24)))
+
+
 # ---------------------------------------------------------------- arrivées et départs
 
 func _sur_arrivee(id: int) -> void:
 	_distant(id)
 	_presenter.rpc_id(id, pseudo)
+	if joueur:
+		_personnage.rpc_id(id, joueur.personnage_id)
 	print("Réseau : arrivée du joueur ", id)
 	if est_hote():
 		_changer_statut("Partie ouverte")

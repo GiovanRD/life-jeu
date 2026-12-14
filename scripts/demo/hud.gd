@@ -32,6 +32,7 @@ var _elan_pc: _IndicateurElan
 var _couche_chiffres: Control
 var _banniere: Banniere
 var _titre: EcranTitre
+var _personnages: EcranPersonnages
 var _resultats: EcranResultats
 var _pause: MenuPause
 var _flash: ColorRect
@@ -86,6 +87,14 @@ func _ready() -> void:
 			partie.commencer()
 			_verifier_attente_hote())
 	_racine.add_child(_titre)
+	_personnages = EcranPersonnages.new()
+	_racine.add_child(_personnages)
+	_titre.choisir_personnage.connect(_personnages.ouvrir)
+	_personnages.annule.connect(_titre.reprendre)
+	_personnages.choisi.connect(func(id: String) -> void:
+		if joueur:
+			joueur.changer_personnage(id)
+		_titre.plonger())
 
 	# Invité qui a validé le titre pendant que l'hôte est encore sur ses résultats.
 	_attente_hote = ThemeLife.texte("En attente de l'hôte…", ThemeLife.TAILLE_MOYEN, ThemeLife.OR_CLAIR)
@@ -287,6 +296,7 @@ func _sur_etat(e: int) -> void:
 			_attente_hote.visible = false
 			_pause.visible = false
 			_resultats.fermer()
+			_personnages.fermer()
 			_cacher_jeu()
 			_combo.cacher()
 			if joueur:
@@ -295,6 +305,7 @@ func _sur_etat(e: int) -> void:
 			_titre.ouvrir()
 		Partie.Etat.JEU:
 			_titre.fermer()
+			_personnages.fermer()
 			if joueur:
 				joueur.controle_actif = true
 				if joueur.camera:

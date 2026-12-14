@@ -6,6 +6,8 @@ extends Control
 ## Au toucher (ou à une touche), la caméra plonge vers celle du joueur, puis `commencer` est émis.
 
 signal commencer
+## Le joueur a validé le titre : il reste à choisir le personnage, puis à appeler `plonger()`.
+signal choisir_personnage
 
 const DUREE_SEGMENT := 9.0
 const DUREE_PLONGEON := 1.9
@@ -18,6 +20,7 @@ var camera: Camera3D
 var _points: Array[Transform3D] = []
 var _t := 0.0
 var _plonge := false
+var _choix := false          # l'écran des personnages est ouvert par-dessus
 var _pret := false           # on n'accepte le toucher qu'une fois le titre apparu
 var _titre: Label
 var _sous_titre: Label
@@ -151,6 +154,7 @@ func ouvrir() -> void:
 	modulate.a = 1.0
 	_plonge = false
 	_pret = false
+	reprendre()
 	_t = 0.0
 	_points = place_eveil.camera_titre() if place_eveil else ([] as Array[Transform3D])
 	if camera == null:
@@ -185,7 +189,7 @@ func fermer() -> void:
 
 
 func _input(e: InputEvent) -> void:
-	if not visible or _plonge:
+	if not visible or _plonge or _choix:
 		return
 	var appui: bool = (e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed) \
 			or (e is InputEventKey and e.pressed and not e.echo) or (e is InputEventJoypadButton and e.pressed)
@@ -204,10 +208,23 @@ func _input(e: InputEvent) -> void:
 		_titre.scale = Vector2.ONE
 		_pret = true
 		return
-	_plonger()
+	_choix = true
+	for l in [_titre, _sous_titre, _invite, _ornement]:
+		l.visible = false
+	choisir_personnage.emit()
 
 
-func _plonger() -> void:
+## Retour de l'écran des personnages sans avoir choisi.
+func reprendre() -> void:
+	_choix = false
+	for l in [_titre, _sous_titre, _invite, _ornement]:
+		l.visible = true
+
+
+## La caméra plonge vers le joueur, puis la partie commence.
+func plonger() -> void:
+	if _plonge or not visible:
+		return
 	_plonge = true
 	ThemeLife.jouer_son("ui_clic")
 	var depart := camera.global_transform

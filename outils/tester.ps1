@@ -20,6 +20,13 @@ param(
 	[string]$Extra = ""
 )
 
+# L'utilisateur a demandé le 14/12/2026 qu'aucun test n'ouvre de fenêtre. -Capture en ouvre une : bloqué.
+# Ne pas retirer ce blocage sans son accord.
+if ($Capture -ne "") {
+	Write-Host "Capture refusée : elle ouvre une fenêtre, l'utilisateur ne le veut pas. Utiliser -Import, -Script ou -Jeu."
+	exit 2
+}
+
 $projet = Split-Path -Parent $PSScriptRoot
 $outils = Join-Path (Split-Path -Parent $projet) "outils\godot"
 $console = Join-Path $outils "Godot_v4.7.2-stable_win64_console.exe"

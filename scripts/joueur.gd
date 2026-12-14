@@ -8,8 +8,8 @@ extends CharacterBody3D
 ## attente, marche, course et saut.
 
 signal vue_changee(premiere_personne: bool)
+signal personnage_change(id: String)
 
-const MODELE := "res://modeles/yuston.glb"
 const VITESSE_MARCHE := 2.2
 const VITESSE_COURSE := 7.5
 const ACCELERATION := 18.0
@@ -108,6 +108,8 @@ var _depuis_regard := 10.0      # depuis combien de temps le joueur n'a pas tour
 ## Le cheval monté : {modele, hauteur, teinte, anims} (vide quand on est à pied).
 var cheval := {}
 var _personnage: Node3D
+## Identifiant du personnage joué (voir Personnages).
+var personnage_id := Personnages.DEFAUT
 var _forme: CapsuleShape3D
 var _cheval: Node3D
 var _anim_cheval: AnimationPlayer
@@ -554,10 +556,7 @@ func _eclat_au_sol(ou: Vector3, nombre: int, vitesse: float, poussiere: bool) ->
 
 
 func _construire_effets() -> void:
-	# Geste du bras (modificateur appliqué après les animations).
-	_geste = GesteBras.new()
-	_geste.active = false
-	_squelette.add_child(_geste)
+	_installer_geste()
 
 	# Ailes de lumière (planer), dans le dos.
 	_ailes_planer = Node3D.new()
@@ -829,22 +828,48 @@ func _construire_corps() -> void:
 	_modele.name = "Modele"
 	add_child(_modele)
 
-	var personnage: Node3D = load(MODELE).instantiate()
-	personnage.rotation.y = PI   # les modèles Mixamo regardent vers +Z, le joueur avance vers -Z
-	_modele.add_child(personnage)
-	_personnage = personnage
-	for maillage in personnage.find_children("*", "MeshInstance3D", true, false):
-		(maillage as MeshInstance3D).layers = 1 << (CALQUE_CORPS - 1)   # masqué en première personne
+	_habiller(Personnages.dernier_choix())
 
-	_anim = personnage.find_children("*", "AnimationPlayer", true, false)[0]
-	_squelette = personnage.find_children("*", "Skeleton3D", true, false)[0]
-	for nom in ["Walking", "Running"]:
-		_anim.get_animation(nom).loop_mode = Animation.LOOP_LINEAR
+
+## Change de personnage (voir Personnages), à tout moment. L'animation repart de l'attente.
+func changer_personnage(id: String) -> void:
+	id = Personnages.valider(id)
+	if id == personnage_id:
+		return
+	if not cheval.is_empty():
+		descendre()
+	pose = ""
+	_pose_cible = {}
+	_pose_depart = {}
+	_pose_t = 1.0
+	_geste_t = 1.0
+	_modele.remove_child(_personnage)
+	_personnage.queue_free()
+	_habiller(id)
+	_installer_geste()
+	personnage_change.emit(id)
+
+
+func _habiller(id: String) -> void:
+	personnage_id = Personnages.valider(id)
+	_personnage = Personnages.creer(personnage_id)
+	_modele.add_child(_personnage)
+	for maillage in _personnage.find_children("*", "MeshInstance3D", true, false):
+		(maillage as MeshInstance3D).layers = 1 << (CALQUE_CORPS - 1)   # masqué en première personne
+	_anim = Personnages.lecteur(_personnage)
+	_squelette = Personnages.squelette(_personnage)
 	for nom in ATTENTES:
 		_anim.get_animation(nom).loop_mode = Animation.LOOP_NONE
 	_anim.animation_finished.connect(_sur_animation_finie)
 	_aplatir_saut(_anim.get_animation("Regular_Jump"))
 	_anim.play(ATTENTES[0])
+
+
+## Geste du bras (modificateur appliqué après les animations).
+func _installer_geste() -> void:
+	_geste = GesteBras.new()
+	_geste.active = false
+	_squelette.add_child(_geste)
 
 
 ## Le clip de saut fait lui-même monter les hanches ; c'est la physique qui doit soulever le personnage.

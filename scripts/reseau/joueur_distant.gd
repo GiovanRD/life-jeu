@@ -13,6 +13,8 @@ var pseudo := "":
 		if _etiquette:
 			_etiquette.text = valeur
 
+var personnage_id := Personnages.DEFAUT
+
 var _modele: Node3D
 var _personnage: Node3D
 var _anim: AnimationPlayer
@@ -31,14 +33,7 @@ func _ready() -> void:
 	visible = false   # rien à montrer tant qu'on ne sait pas où il est
 	_modele = Node3D.new()
 	add_child(_modele)
-	_personnage = load(Joueur.MODELE).instantiate()
-	_personnage.rotation.y = PI
-	_modele.add_child(_personnage)
-	_anim = _personnage.find_children("*", "AnimationPlayer", true, false)[0]
-	_squelette = _personnage.find_children("*", "Skeleton3D", true, false)[0]
-	for nom in ["Walking", "Running"]:
-		_anim.get_animation(nom).loop_mode = Animation.LOOP_LINEAR
-	_anim.play(Joueur.ATTENTES[0])
+	_habiller()
 
 	_etiquette = Label3D.new()
 	_etiquette.text = pseudo
@@ -51,6 +46,29 @@ func _ready() -> void:
 	_etiquette.outline_modulate = Color("2a1240")
 	_etiquette.visibility_range_end = 60.0
 	add_child(_etiquette)
+
+
+## Le personnage choisi par cet ami (identifiant déjà vérifié par Personnages.valider).
+func changer_personnage(id: String) -> void:
+	if id == personnage_id:
+		return
+	personnage_id = id
+	if _personnage == null:
+		return      # pas encore dans la scène : _ready s'en charge
+	var place := _personnage.position
+	_modele.remove_child(_personnage)
+	_personnage.queue_free()
+	_habiller()
+	_personnage.position = place
+	Joueur.figer_pose(_squelette, _anim, _pose)
+
+
+func _habiller() -> void:
+	_personnage = Personnages.creer(personnage_id)
+	_modele.add_child(_personnage)
+	_anim = Personnages.lecteur(_personnage)
+	_squelette = Personnages.squelette(_personnage)
+	_anim.play(Joueur.ATTENTES[0])
 
 
 func recevoir(p: Vector3, lacet: float, anim: StringName, temps: float, cadence: float, pose: String,
