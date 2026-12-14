@@ -28,10 +28,15 @@ var lieux: Lieux
 var _terrain: Terrain3D
 var _arguments := PackedStringArray()
 var _tache_paysage := -1
+var _chargement: EcranChargement
 
 
 func _ready() -> void:
 	_arguments = OS.get_cmdline_user_args()
+	_chargement = EcranChargement.new()
+	add_child(_chargement)
+	for i in 2:        # le temps qu'il s'affiche : la suite occupe le jeu quelques secondes
+		await get_tree().process_frame
 	Relief.preparer()
 	Entrees.configurer()
 
@@ -40,8 +45,8 @@ func _ready() -> void:
 	add_child(ambiance)
 	if _option("--qualite") != "":
 		ambiance.qualite(_option("--qualite").to_int())
-	elif not FileAccess.file_exists("user://reglages.cfg"):
-		ambiance.qualite(qualite_par_defaut())
+	else:
+		ambiance.choisir_qualite(MenuPause.niveau_qualite())
 
 	juice = Juice.new()
 	juice.name = "Juice"
@@ -125,6 +130,7 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	joueur.set_physics_process(true)
+	await _attendre_le_monde()
 
 	place_eveil.palier(0)
 	var energie := _option("--energie")
@@ -163,6 +169,27 @@ func _ready() -> void:
 		_capture.call_deferred()
 
 
+## Attend que tout le décor soit construit (il l'est dans d'autres fils), puis le fait voir une fois à la
+## carte graphique, derrière l'écran de chargement. Au bout de 40 s on commence quand même.
+func _attendre_le_monde() -> void:
+	var fin := Time.get_ticks_msec() + 40000
+	while not (lieux.tout_pret() and _tache_paysage == -1) and Time.get_ticks_msec() < fin:
+		_chargement.avancement = 0.1 + 0.5 * lieux.lieux.size() / Lieux.SCRIPTS.size()
+		await get_tree().process_frame
+	# Le décor arrivé entre-temps prend les distances d'affichage du niveau choisi.
+	Portee.changer_niveau(get_tree(), ambiance.niveau)
+	var vues := []
+	for vers: Vector3 in [Vector3(0, 6, -40), Vector3(-30, 4, 24), Vector3(30, 4, 24), Vector3(0, 4, 60)]:
+		vues.append([joueur.global_position + Vector3(0, 2, 0), place.position + vers])
+	for id: String in PlanLieux.LIEUX:
+		var c := PlanLieux.centre(id)
+		var oeil := c.lerp(Vector2.ZERO, 34.0 / c.length())
+		vues.append([Vector3(oeil.x, Relief.hauteur(oeil.x, oeil.y) + 5.0, oeil.y), Vector3(c.x, Relief.hauteur(c.x, c.y) + 3.0, c.y)])
+	_chargement.avancement = 0.6
+	await _chargement.preparer_vues(self, vues)
+	_chargement.fermer()
+
+
 func _brancher() -> void:
 	partie.palier_atteint.connect(func(n: int) -> void:
 		if n >= 5:
@@ -188,6 +215,8 @@ func _brancher() -> void:
 
 
 func _sur_etat(e: int) -> void:
+	# La fluidité ne se mesure qu'en jouant (voir Ambiance, mode Auto).
+	ambiance.mesurer(e == Partie.Etat.JEU)
 	if e == Partie.Etat.TITRE:
 		son.musique_titre()
 		ambiance.eveil(0.0)
@@ -217,11 +246,11 @@ func _exit_tree() -> void:
 		WorkerThreadPool.wait_for_task_completion(_tache_paysage)
 
 
-## Qualité graphique au premier lancement : « moyen » sur une carte graphique intégrée ou un téléphone,
-## « haut » sur une carte dédiée. Ensuite, c'est le choix fait dans le menu pause qui compte.
+## Point de départ du mode Auto : « bas » sur un téléphone, « moyen » sur une carte graphique intégrée,
+## « haut » sur une carte dédiée. Il s'ajuste ensuite à la fluidité mesurée.
 static func qualite_par_defaut() -> int:
 	if OS.has_feature("mobile"):
-		return 1
+		return 0
 	return 1 if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU else 2
 
 

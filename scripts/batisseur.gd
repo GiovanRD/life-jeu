@@ -14,6 +14,9 @@ var etape := 3
 
 ## Essais sans fenêtre : Godot n'y garde pas les positions des MultiMesh, on les note à part (outils/voir_lieu.gd).
 static var garder_lots := false
+## Côté (m) des carrés dans lesquels les lots sont découpés, 0 = un seul lot pour tout. À régler pour ce qui
+## s'étend loin (la ville, la promenade) : ce qui est derrière nous ou trop loin n'est alors pas dessiné.
+var decoupe := 0.0
 
 var _m := {}
 var _gris: Material
@@ -24,6 +27,7 @@ var _hasard := RandomNumberGenerator.new()
 var _boite_unite := BoxMesh.new()
 var _prisme_unite := PrismMesh.new()
 var _sphere_unite := SphereMesh.new()
+var _bille_unite := SphereMesh.new()      # très légère, pour les petites pièces posées par milliers
 var _cyl_unite := CylinderMesh.new()
 var _cone_unite := CylinderMesh.new()
 var _cone4_unite := CylinderMesh.new()
@@ -40,6 +44,10 @@ const SANS_OMBRE := ["eau", "cascade", "rayon", "lumiere", "portail", "or_lumine
 
 func _preparer(graine: int) -> void:
 	_hasard.seed = graine
+	_bille_unite.radius = 0.5
+	_bille_unite.height = 1.0
+	_bille_unite.radial_segments = 8
+	_bille_unite.rings = 3
 	_sphere_unite.radius = 0.5
 	_sphere_unite.height = 1.0
 	_sphere_unite.radial_segments = 12
@@ -366,6 +374,8 @@ func _selon(axe: Vector3) -> Basis:
 ## Ajoute un objet à un lot (MultiMesh construit à la fin).
 func _lot(maillage: Mesh, materiau: String, t: Transform3D) -> void:
 	var cle := "%d:%s" % [maillage.get_instance_id(), materiau]
+	if decoupe > 0.0:
+		cle += ":%d:%d" % [floori(t.origin.x / decoupe), floori(t.origin.z / decoupe)]
 	if not _lots.has(cle):
 		_lots[cle] = {"maillage": maillage, "materiau": materiau, "t": []}
 	_lots[cle]["t"].append(t)
@@ -393,10 +403,13 @@ func _construire_lots() -> void:
 			instance.material_override = _mat(lot["materiau"])
 		if lot["materiau"] in SANS_OMBRE or lot.get("sans_ombre", false):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Étendue du lot et taille de sa plus grande pièce : elles règlent sa distance d'affichage (voir Portee).
+		var mesure := Portee.mesurer(lot["maillage"], liste)
+		instance.set_meta("boite", mesure[0])
+		instance.set_meta("taille_lot", mesure[1])
 		if lot.get("fin", 0.0) > 0.0:
-			instance.visibility_range_end = lot["fin"]
-			instance.visibility_range_end_margin = lot["fin"] * 0.15
 			instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			Portee.regler(instance, lot["fin"], (mesure[0] as AABB).size.length() * 0.5, Portee.Mode.JUSQUA, lot["fin"] * 0.15)
 		add_child(instance)
 	_lots.clear()
 
@@ -560,6 +573,10 @@ func _lumiere(pos: Vector3, couleur: Color, energie: float, portee: float) -> vo
 	l.omni_range = portee
 	l.omni_attenuation = 1.4
 	l.position = pos
+	# Une lanterne lointaine n'éclaire plus rien de visible.
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = portee * 2.0 + 30.0
+	l.distance_fade_length = 15.0
 	add_child(l)
 
 
@@ -620,15 +637,13 @@ func _modele(chemin: String, base: Basis, pied: Vector3, loin := "", distance :=
 	if loin != "" and distance > 0.0:
 		var ml := maillage_modele(loin)
 		if ml:
-			mi.visibility_range_end = distance
-			mi.visibility_range_end_margin = 8.0
+			Portee.regler(mi, distance, 0.0, Portee.Mode.JUSQUA, 4.0)
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			var lo := MeshInstance3D.new()
 			lo.mesh = ml
 			# La version « grappe » est centrée comme l'original : même transformation.
 			lo.transform = t
-			lo.visibility_range_begin = distance
-			lo.visibility_range_begin_margin = 8.0
+			Portee.regler(lo, distance, 0.0, Portee.Mode.A_PARTIR, 4.0)
 			if etape == 1:
 				lo.material_override = _gris
 			elif teinte != Color.WHITE and not loin.ends_with(".res"):
@@ -691,7 +706,7 @@ func _balustrade(a: Vector3, b: Vector3, mat := "marbre") -> void:
 	for i in n:
 		var p := a + dir * ((i + 0.5) / n)
 		_colonne(0.16, 0.74, p + Vector3(0, 0.57, 0), mat)
-		_boule(Vector3(0.22, 0.2, 0.22), p + Vector3(0, 0.5, 0), mat)
+		_lot(_bille_unite, mat, _t(p + Vector3(0, 0.5, 0), Vector3(0.22, 0.2, 0.22)))
 	var piliers := maxi(1, int(longueur / 6.0))
 	for i in piliers + 1:
 		var p := a + dir * (float(i) / piliers)

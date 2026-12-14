@@ -39,6 +39,7 @@ func _construire() -> void:
 		l.id = id
 		l.name = id.capitalize()
 		l.construire()
+		Portee.automatique(l)
 		_ajouter.call_deferred(id, l)
 	_fini.call_deferred()
 
@@ -53,6 +54,10 @@ func _fini() -> void:
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
 	pret.emit()
+
+
+func tout_pret() -> bool:
+	return _tache == -1
 
 
 func _exit_tree() -> void:

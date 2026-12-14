@@ -19,6 +19,7 @@ const OUVERTURES := [
 
 func construire() -> void:
 	_preparer(515)
+	decoupe = 48.0
 	var tours := 0
 	for troncon: Array in PlanLieux.PROMENADE:
 		var points := PackedVector2Array(troncon[2])

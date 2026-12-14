@@ -63,6 +63,7 @@ var _maisons_faites: Array[Rect2] = []
 
 func construire() -> void:
 	_preparer(1789)
+	decoupe = 50.0
 	_m["etendard"] = _pierre(Color("6b3c9e"), 0.9, 0.3, 1.0) if etape >= 2 else _gris
 	_m["pelouse"] = _pierre(Color("5d8a4a"), 0.95, 0.6, 1.0) if etape >= 2 else _gris
 	_preparer_interdits()
@@ -80,6 +81,7 @@ func construire() -> void:
 		_kit.terminer()
 	_terminer()
 	sans_ombres(self)   # la Cité est surtout cachée par les viaducs : ses ombres ne se voient pas
+	Portee.automatique(self)
 
 
 # ---------------------------------------------------------------- plan
@@ -178,6 +180,8 @@ func _remparts() -> void:
 		var base := Basis.looking_at(Vector3(d.x, 0, d.y).normalized(), Vector3.UP)
 		var milieu := (a + b) * 0.5
 		_bloc(Vector3(EPAISSEUR_MUR, HAUTEUR_MUR, d.length()), Vector3(milieu.x, HAUTEUR_MUR * 0.5, milieu.y), "pierre", true, base)
+		# Ce que le rempart cache n'est pas dessiné : la ville vue des lieux, et les lieux vus de la ville.
+		_occulteur(Vector3(EPAISSEUR_MUR * 0.5, HAUTEUR_MUR - 0.3, d.length() - 0.5), Transform3D(base, Vector3(milieu.x, HAUTEUR_MUR * 0.5 - 0.15, milieu.y)))
 		_bloc(Vector3(EPAISSEUR_MUR + 0.6, 0.5, d.length()), Vector3(milieu.x, HAUTEUR_MUR, milieu.y), "marbre", false, base)
 		var n := int(d.length() / 2.6)
 		for k in n:

@@ -7,7 +7,11 @@ signal reprendre
 signal retour_titre
 
 const FICHIER_REGLAGES := "user://reglages.cfg"
-const NOMS_QUALITE := ["Bas", "Moyen", "Haut", "Ultra"]
+## Bouton -> niveau d'Ambiance.
+const NOMS_QUALITE := ["Auto", "Bas", "Moyen", "Haut", "Ultra"]
+const NIVEAUX := [Ambiance.AUTO, 0, 1, 2, 3]
+## Nouvelle clé : les niveaux ont changé de sens le 14/12/2026, les anciens choix repartent donc sur Auto.
+const CLE_QUALITE := "qualite_v2"
 
 var ambiance: Ambiance
 var reseau: Reseau
@@ -56,13 +60,12 @@ func _ready() -> void:
 		_page_reseau.visible = false
 		pages.add_child(_page_reseau)
 	visible = false
-	_appliquer_qualite_sauvee()
 
 
 func _construire_menu() -> VBoxContainer:
 	var c := VBoxContainer.new()
 	c.add_theme_constant_override("separation", 14)
-	c.custom_minimum_size = Vector2(460, 0)
+	c.custom_minimum_size = Vector2(560, 0)
 	c.add_child(_titre("Pause"))
 	var b := ThemeLife.bouton("Reprendre", func() -> void: reprendre.emit(), true)
 	c.add_child(b)
@@ -73,7 +76,7 @@ func _construire_menu() -> VBoxContainer:
 	var ligne := HBoxContainer.new()
 	ligne.add_theme_constant_override("separation", 6)
 	for i in NOMS_QUALITE.size():
-		var q := ThemeLife.bouton(NOMS_QUALITE[i], _choisir_qualite.bind(i))
+		var q := ThemeLife.bouton(NOMS_QUALITE[i], _choisir_qualite.bind(NIVEAUX[i]))
 		q.custom_minimum_size = Vector2(0, 56)
 		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		q.add_theme_font_size_override("font_size", ThemeLife.TAILLE_NORMAL)
@@ -137,35 +140,25 @@ func retour() -> void:
 
 # ---------------------------------------------------------------- qualité
 
-func niveau_qualite() -> int:
+## Le niveau choisi par le joueur, ou Ambiance.AUTO.
+static func niveau_qualite() -> int:
 	var f := ConfigFile.new()
 	if f.load(FICHIER_REGLAGES) == OK:
-		return clampi(int(f.get_value("graphismes", "qualite", 2)), 0, 3)
-	return Demo.qualite_par_defaut()
-
-
-func _appliquer_qualite_sauvee() -> void:
-	# Une qualité imposée en ligne de commande (--qualite) a la priorité.
-	if OS.get_cmdline_user_args().has("--qualite") or ambiance == null:
-		return
-	var f := ConfigFile.new()
-	if f.load(FICHIER_REGLAGES) == OK:
-		ambiance.qualite(niveau_qualite())
+		return clampi(int(f.get_value("graphismes", CLE_QUALITE, Ambiance.AUTO)), Ambiance.AUTO, 3)
+	return Ambiance.AUTO
 
 
 func _choisir_qualite(n: int) -> void:
 	if ambiance:
-		ambiance.qualite(n)
+		ambiance.choisir_qualite(n)
 	var f := ConfigFile.new()
 	f.load(FICHIER_REGLAGES)
-	f.set_value("graphismes", "qualite", n)
+	f.set_value("graphismes", CLE_QUALITE, n)
 	f.save(FICHIER_REGLAGES)
-	_actualiser_qualite(n)
+	_actualiser_qualite()
 
-
-func _actualiser_qualite(n := -1) -> void:
-	if n < 0:
-		n = niveau_qualite()
+func _actualiser_qualite() -> void:
+	var n := NIVEAUX.find(niveau_qualite())
 	for i in _boutons_qualite.size():
 		var b := _boutons_qualite[i]
 		b.set_pressed_no_signal(i == n)

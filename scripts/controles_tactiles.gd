@@ -2,7 +2,7 @@ class_name ControlesTactiles
 extends Control
 ## Commandes tactiles pour iPhone (elles marchent aussi à la souris sur PC) :
 ## - moitié gauche de l'écran : joystick qui apparaît sous le doigt ;
-## - moitié droite : glisser pour tourner la caméra ;
+## - moitié droite : glisser pour tourner la caméra, écarter ou rapprocher deux doigts pour zoomer ;
 ## - sous le pouce droit : gros bouton « Attraper », avec « Élan » et « Saut » autour
 ##   (ils appuient sur les actions `attraper`, `elan` et `sauter`, comme le clavier) ;
 ## - en mode photo (ancien monde) : déclencheur, monter, descendre.
@@ -24,6 +24,7 @@ const BLANC_DOUX := Color(1, 0.97, 0.92, 0.95)
 const ACTIONS := {"sauter": "sauter", "attraper": "attraper", "elan": "elan"}
 const CLIC_DISTANCE := 10.0     # au-delà, c'est un glisser (regard), pas un clic
 const CLIC_DUREE := 350         # ms
+const CRAN_ZOOM := 1.13         # un cran de molette
 
 var joueur: Joueur
 var pilote: Object = null
@@ -121,6 +122,19 @@ func _input(evenement: InputEvent) -> void:
 			_doigt_leve(evenement.index)
 	elif evenement is InputEventScreenDrag:
 		_doigt_glisse(evenement.index, evenement.position, evenement.relative)
+	elif evenement is InputEventMouseButton and evenement.pressed:
+		if evenement.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoomer(1.0 / CRAN_ZOOM)
+		elif evenement.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoomer(CRAN_ZOOM)
+	elif evenement is InputEventMagnifyGesture:     # pavé tactile
+		_zoomer(1.0 / maxf(evenement.factor, 0.1))
+
+
+## Le zoom ne concerne que la caméra du joueur (pas le mode photo).
+func _zoomer(facteur: float) -> void:
+	if joueur and pilote == null:
+		joueur.zoomer(facteur)
 
 
 func _doigt_pose(index: int, position_doigt: Vector2) -> void:
@@ -157,6 +171,16 @@ func _doigt_glisse(index: int, position_doigt: Vector2, deplacement: Vector2) ->
 		if _cible():
 			_cible().direction_joystick = ecart / RAYON_JOYSTICK
 		queue_redraw()
+	elif _doigts_regard.has(index) and _doigts_regard.size() == 2:
+		# Deux doigts : on zoome, la caméra ne tourne pas.
+		var autre: Vector2
+		for i: int in _doigts_regard:
+			if i != index:
+				autre = _doigts_regard[i]
+		var avant := maxf(autre.distance_to(_doigts_regard[index]), 40.0)
+		var apres := maxf(autre.distance_to(position_doigt), 40.0)
+		_doigts_regard[index] = position_doigt
+		_zoomer(clampf(avant / apres, 0.7, 1.4))
 	elif _doigts_regard.has(index):
 		_doigts_regard[index] = position_doigt
 		if _clics.has(index):

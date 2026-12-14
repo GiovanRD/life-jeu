@@ -98,6 +98,7 @@ func construire() -> void:
 	_terminer()
 	_glycines_terminer()
 	_lanternes_terminer()
+	Portee.automatique(self)
 	if etape >= 3:
 		_effets()
 

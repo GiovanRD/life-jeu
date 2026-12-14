@@ -15,6 +15,12 @@ const VITESSE_COURSE := 7.5
 const ACCELERATION := 18.0
 const FORCE_SAUT := 5.0
 const DISTANCE_CAMERA := 4.5
+# Zoom (molette, ou deux doigts) : en dessous de ZOOM_ENTREE on passe en première personne, et il faut
+# s'éloigner jusqu'à ZOOM_SORTIE pour en ressortir (l'écart évite de clignoter entre les deux).
+const ZOOM_MIN := 1.3
+const ZOOM_ENTREE := 1.45
+const ZOOM_SORTIE := 1.7
+const ZOOM_MAX := 11.0
 const HAUTEUR_YEUX := 1.7
 
 # Vitesse « naturelle » des cycles : on règle la cadence de l'animation sur la vitesse réelle.
@@ -75,6 +81,9 @@ const AMORTI_RESSORT := 16.0
 ## Direction donnée par le joystick tactile (x = droite, y = vers l'arrière), longueur de 0 à 1.
 var direction_joystick := Vector2.ZERO
 var premiere_personne := false
+## Recul de la caméra voulu par le joueur (m) ; la caméra le rejoint en douceur.
+var zoom := DISTANCE_CAMERA
+var _zoom_avant := DISTANCE_CAMERA
 ## Faux pendant la carte et le mode photo : le personnage ne répond plus aux commandes.
 var controle_actif := true
 ## Nom de la pose en cours (mode photo), "" sinon.
@@ -276,6 +285,7 @@ func _physics_process(delta: float) -> void:
 		basculer_monture()
 
 	_recentrer_camera(delta, direction)
+	_suivre_zoom(delta)
 
 	# En pleine course, la caméra s'ouvre un peu : sensation de vitesse.
 	var vitesse := Vector2(velocity.x, velocity.z).length()
@@ -663,7 +673,6 @@ func monter(f: Figurant) -> void:
 	prendre_pose("Cavalier")
 	_forme.radius = 0.6
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	t.tween_property(_bras, "spring_length", 0.0 if premiere_personne else DISTANCE_CAMERA + 2.0, 0.5)
 	t.tween_property(_pivot_lacet, "position:y", HAUTEUR_YEUX + 1.0, 0.5)
 
 
@@ -700,7 +709,6 @@ func descendre() -> void:
 	prendre_pose("")
 	_forme.radius = 0.35
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	t.tween_property(_bras, "spring_length", 0.0 if premiere_personne else DISTANCE_CAMERA, 0.5)
 	t.tween_property(_pivot_lacet, "position:y", HAUTEUR_YEUX, 0.5)
 
 
@@ -800,19 +808,46 @@ func etat_monture() -> Array:
 			StringName(_anim_cheval.current_animation), _anim_cheval.speed_scale, _personnage.position.y]
 
 
+## Passe d'une vue à l'autre (touche V) ; on retrouve ensuite le recul qu'on avait.
 func basculer_vue() -> void:
-	premiere_personne = not premiere_personne
-	var animation := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	animation.tween_property(_bras, "spring_length", 0.0 if premiere_personne else DISTANCE_CAMERA, 0.35)
-	animation.parallel().tween_property(_bras, "position:x", 0.0 if premiere_personne else DECALAGE_EPAULE, 0.35)
 	if premiere_personne:
-		_pivot_tangage.rotation.x = 0.0
+		zoom = maxf(_zoom_avant, ZOOM_SORTIE + 0.3)
+	else:
+		_zoom_avant = zoom
+		zoom = ZOOM_MIN
+	_changer_vue(not premiere_personne)
+	_pivot_tangage.rotation.x = 0.0 if premiere_personne else -0.3
+
+
+## Rapproche (facteur < 1) ou éloigne (> 1) la caméra. Tout près du personnage, on passe dans ses yeux.
+func zoomer(facteur: float) -> void:
+	if not controle_actif or not is_finite(facteur) or facteur <= 0.0:
+		return
+	zoom = clampf(zoom * facteur, ZOOM_MIN, ZOOM_MAX)
+	if not premiere_personne and zoom < ZOOM_ENTREE:
+		_zoom_avant = DISTANCE_CAMERA
+		_changer_vue(true)
+	elif premiere_personne and zoom > ZOOM_SORTIE:
+		_changer_vue(false)
+		_pivot_tangage.rotation.x = minf(_pivot_tangage.rotation.x, 0.9)
+
+
+func _changer_vue(dans_les_yeux: bool) -> void:
+	premiere_personne = dans_les_yeux
+	if premiere_personne:
 		camera.cull_mask &= ~(1 << (CALQUE_CORPS - 1))   # masque son propre corps
 	else:
-		_pivot_tangage.rotation.x = -0.3
 		camera.cull_mask |= 1 << (CALQUE_CORPS - 1)
 	vue_changee.emit(premiere_personne)
 
+
+## Le bras de la caméra rejoint le recul voulu. À cheval, on voit d'un peu plus loin.
+func _suivre_zoom(delta: float) -> void:
+	var recul := 0.0 if premiere_personne else zoom + (0.0 if cheval.is_empty() else 2.0)
+	var epaule := 0.0 if premiere_personne else DECALAGE_EPAULE * clampf(zoom / DISTANCE_CAMERA, 0.5, 1.0)
+	var k := 1.0 - exp(-12.0 * delta)
+	_bras.spring_length = lerpf(_bras.spring_length, recul, k)
+	_bras.position.x = lerpf(_bras.position.x, epaule, k)
 
 func _construire_corps() -> void:
 	var forme := CollisionShape3D.new()

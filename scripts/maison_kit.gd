@@ -25,12 +25,23 @@ const TUILES := [Color(1, 1, 1), Color(0.95, 0.85, 0.85), Color(0.78, 0.66, 0.95
 ## Les matériaux qui prennent la teinte de la maison.
 const TEINTABLES := ["MI_Plaster", "MI_RoundTiles"]
 
+## Au-delà de cette distance (en qualité haute, voir Portee), un quartier est remplacé par des maisons très
+## simples : un bloc par étage de même couleur, un toit, des fenêtres peintes.
+const DISTANCE_LOIN := 85.0
+## Couleurs moyennes des textures du kit, pour que les deux versions aient la même teinte.
+const MOYENNE_ENDUIT := Color("af9e7f")
+const MOYENNE_PIERRE := Color("887a68")
+const MOYENNE_TUILES := Color("b35530")
+const FENETRE_LOIN := Color("5a4a4a")
+
+static var _formes := {}
 static var _pieces := {}
 static var _materiaux := {}
 static var _verrou := Mutex.new()
 
 var _b: Batisseur
 var _lots := {}      # "quartier|pièce|détail" -> {maillage, t: [], c: []}
+var _quartier := Vector2i.ZERO
 var nb_maisons := 0
 var nb_meublees := 0
 
@@ -90,10 +101,10 @@ func _poser(nom: String, t: Transform3D, teinte := Color.WHITE, detail := false)
 	var m := piece(nom)
 	if m == null:
 		return
-	var q := Vector2i(floori(t.origin.x / QUARTIER), floori(t.origin.z / QUARTIER))
+	var q := _quartier
 	var cle := "%d,%d|%s|%s" % [q.x, q.y, nom, detail]
 	if not _lots.has(cle):
-		_lots[cle] = {"maillage": m, "t": [], "c": [], "detail": detail}
+		_lots[cle] = {"maillage": m, "t": [], "c": [], "detail": detail, "boite": _boite_quartier(q)}
 	_lots[cle]["t"].append(t)
 	_lots[cle]["c"].append(teinte)
 
@@ -115,13 +126,52 @@ func terminer() -> void:
 		instance.multimesh = multi
 		if _b.etape == 1:
 			instance.material_override = _b._gris
-		# Les petits détails (volets, portes, meubles, lierre) disparaissent de loin.
-		instance.visibility_range_end = 90.0 if lot["detail"] else 320.0
-		instance.visibility_range_end_margin = 10.0
-		if lot["detail"]:
+		# Tous les lots d'un quartier ont la même boîte : ils passent à la version lointaine au même moment.
+		instance.custom_aabb = lot["boite"]
+		if Batisseur.garder_lots:
+			instance.set_meta("lots", [liste, (lot["c"] as Array).map(func(c: Color) -> Color: return c.srgb_to_linear())])
+		var rayon: float = (lot["boite"] as AABB).size.length() * 0.5
+		if lot.get("loin", false):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			Portee.regler(instance, DISTANCE_LOIN, rayon, Portee.Mode.A_PARTIR, 3.0, true)
+		elif lot["detail"]:
+			# Les petits détails (volets, portes, meubles, lierre) disparaissent de loin.
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			Portee.regler(instance, 90.0, rayon, Portee.Mode.JUSQUA, 5.0)
+		else:
+			Portee.regler(instance, DISTANCE_LOIN, rayon, Portee.Mode.JUSQUA, 3.0, true)
 		_b.add_child(instance)
 	_lots.clear()
+
+
+## Boîte commune à tout ce qui est posé dans un quartier (les maisons débordent un peu du carré).
+static func _boite_quartier(q: Vector2i) -> AABB:
+	return AABB(Vector3(q.x * QUARTIER - 9.0, -1.0, q.y * QUARTIER - 9.0), Vector3(QUARTIER + 18.0, 19.0, QUARTIER + 18.0))
+
+
+## Ajoute une forme simple à la version lointaine du quartier (une seule teinte par forme).
+func _poser_loin(forme: String, t: Transform3D, teinte: Color) -> void:
+	_verrou.lock()
+	if _formes.is_empty():
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		mat.roughness = 0.9
+		var mur := BoxMesh.new()
+		mur.material = mat
+		var toit := PrismMesh.new()
+		toit.material = mat
+		var fenetre := QuadMesh.new()
+		fenetre.material = mat
+		_formes = {"mur": mur, "toit": toit, "fenetre": fenetre}
+	var m: Mesh = _formes[forme]
+	_verrou.unlock()
+	var q := _quartier
+	var cle := "%d,%d|loin|%s" % [q.x, q.y, forme]
+	if not _lots.has(cle):
+		_lots[cle] = {"maillage": m, "t": [], "c": [], "detail": false, "loin": true, "boite": _boite_quartier(q)}
+	_lots[cle]["t"].append(t)
+	_lots[cle]["c"].append(teinte)
 
 
 # ---------------------------------------------------------------- une maison
@@ -129,6 +179,8 @@ func terminer() -> void:
 ## Pose une maison. `base` : transformation (origine au sol, au centre ; façade vers +Z).
 func maison(base: Transform3D, taille: Vector2i, etages: int, h: RandomNumberGenerator) -> void:
 	nb_maisons += 1
+	# Toute la maison appartient au même quartier, même si elle déborde : elle change de version d'un bloc.
+	_quartier = Vector2i(floori(base.origin.x / QUARTIER), floori(base.origin.z / QUARTIER))
 	var w := taille.x
 	var l := taille.y
 	var enduit: Color = ENDUITS[h.randi() % ENDUITS.size()]
@@ -171,6 +223,8 @@ func maison(base: Transform3D, taille: Vector2i, etages: int, h: RandomNumberGen
 				if fenetre != "":
 					var cadre := "Window_%s1" % fenetre
 					_poser(cadre, t)
+					_poser_loin("fenetre", t * Transform3D(Basis.from_scale(Vector3(0.75 if "Thin" in fenetre else 1.4, 1.4, 1.0)),
+							Vector3(0, 1.75, 0.2)), FENETRE_LOIN)
 					if volets and cote == 0 and h.randf() < 0.7:
 						_poser("WindowShutters_%s_%s" % [fenetre, "Open" if h.randf() < 0.75 else "Closed"], t, Color.WHITE, true)
 				if nom.begins_with("Door"):
@@ -205,6 +259,14 @@ func maison(base: Transform3D, taille: Vector2i, etages: int, h: RandomNumberGen
 
 	# Toit et pignons.
 	var haut_murs := etages * ETAGE
+	# Version lointaine : rez-de-chaussée en pierre ou en enduit, étages, toit.
+	var h_pierre := ETAGE if rez_pierre else 0.0
+	if rez_pierre:
+		_poser_loin("mur", base * Transform3D(Basis.from_scale(Vector3(w + 0.2, h_pierre, l + 0.2)), Vector3(0, h_pierre * 0.5, 0)), MOYENNE_PIERRE)
+	if haut_murs > h_pierre:
+		_poser_loin("mur", base * Transform3D(Basis.from_scale(Vector3(w + 0.2, haut_murs - h_pierre, l + 0.2)),
+				Vector3(0, (haut_murs + h_pierre) * 0.5, 0)), MOYENNE_ENDUIT * enduit)
+	_poser_loin("toit", base * Transform3D(Basis.from_scale(Vector3(w + 2.2, 5.6, l + 2.0)), Vector3(0, haut_murs + 2.05, 0)), MOYENNE_TUILES * tuiles)
 	_poser("Roof_RoundTiles_%dx%d" % [w, l], base * Transform3D(Basis(), Vector3(0, haut_murs, 0)), tuiles)
 	_poser("Roof_Front_Brick%d" % w, base * Transform3D(Basis(), Vector3(0, haut_murs, l * 0.5)), enduit)
 	_poser("Roof_Front_Brick%d" % w, base * Transform3D(Basis(Vector3.UP, PI), Vector3(0, haut_murs, -l * 0.5)), enduit)

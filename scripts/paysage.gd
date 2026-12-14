@@ -17,6 +17,13 @@ const NB_LISIERE := 4200       # arbres serrés, juste autour des régions
 const NB_PENTES := 1600        # arbres clairsemés sur les pentes
 ## Paquets d'arbres de décor : grands (ils sont vus de loin), pour limiter les appels de dessin.
 const PAQUET_DECOR := 220.0
+## Paquets de la lisière, que le joueur longe : plus petits, pour ne détailler que les arbres proches.
+const PAQUET_LISIERE := 70.0
+const DISTANCE_SILHOUETTE := 90.0
+## Silhouettes très légères (voir outils/faire_silhouettes.gd).
+const CHENE_SILHOUETTE := "res://modeles/nature/chene_silhouette.res"
+const CERISIER_SILHOUETTE := "res://modeles/nature/cerisier_silhouette.res"
+var _bois := {}
 ## Couronne de montagnes lointaines (autour du centre du terrain).
 const HORIZON_DEBUT := 1150.0
 const HORIZON_FIN := 3000.0
@@ -30,7 +37,9 @@ func construire() -> void:
 	_terminer()
 	if etape >= 2:
 		_montagnes_lointaines()
+	_construire_bois()
 	sans_ombres(self)
+	Portee.automatique(self)
 
 
 # ---------------------------------------------------------------- limite de la zone jouable
@@ -104,7 +113,7 @@ func _rideaux_d_arbres() -> void:
 		var s := hauteur / boite.size.y
 		var b := _ry(_hasard.randf() * TAU).scaled(Vector3(s, s * _hasard.randf_range(0.9, 1.15), s))
 		var decal := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
-		_lot_paquet(m, Transform3D(b, Vector3(p.x, h - 0.4, p.y) - b * decal))
+		_planter(m == cerisier, d < Relief.LIMITE + 50.0, Transform3D(b, Vector3(p.x, h - 0.4, p.y) - b * decal))
 		# Les arbres que le joueur peut atteindre (avant la limite) ont un tronc solide.
 		if d < Relief.LIMITE + 3.0:
 			_solide(tronc, Transform3D(Basis(), Vector3(p.x, h + 2.5, p.y)))
@@ -188,13 +197,48 @@ func _campagne() -> void:
 					Color.WHITE, _hasard.randf_range(0.9, 1.5), false)
 
 
-## Comme _lot, mais regroupé par paquets de PAQUET_DECOR m : chaque paquet est coupé hors champ séparément.
-func _lot_paquet(m: Mesh, t: Transform3D) -> void:
-	var cellule := Vector2i(floori(t.origin.x / PAQUET_DECOR), floori(t.origin.z / PAQUET_DECOR))
-	var cle := "decor:%d:%s" % [m.get_instance_id(), cellule]
-	if not _lots.has(cle):
-		_lots[cle] = {"maillage": m, "materiau": "", "t": []}
-	_lots[cle]["t"].append(t)
+## Range un arbre de décor dans son paquet. `approchable` : le joueur peut venir près, il faut alors les deux
+## versions (arbre léger de près, silhouette au loin) ; sinon la silhouette suffit toujours.
+func _planter(cerisier: bool, approchable: bool, t: Transform3D) -> void:
+	var pas := PAQUET_LISIERE if approchable else PAQUET_DECOR
+	var cle := "%s:%s:%d:%d" % [cerisier, approchable, floori(t.origin.x / pas), floori(t.origin.z / pas)]
+	if not _bois.has(cle):
+		_bois[cle] = {"cerisier": cerisier, "approchable": approchable, "t": []}
+	_bois[cle]["t"].append(t)
+
+
+func _construire_bois() -> void:
+	for cle: String in _bois:
+		var bois: Dictionary = _bois[cle]
+		var leger := maillage_modele(CERISIER_LOIN if bois["cerisier"] else CHENE_LOIN)
+		var silhouette := maillage_modele(CERISIER_SILHOUETTE if bois["cerisier"] else CHENE_SILHOUETTE)
+		if silhouette == null:
+			silhouette = leger
+		var boite: AABB = Portee.mesurer(leger, bois["t"])[0]
+		var loin := _paquet_bois(silhouette, bois["t"], boite)
+		if bois["approchable"] and silhouette != leger:
+			var pres := _paquet_bois(leger, bois["t"], boite)
+			var rayon := boite.size.length() * 0.5
+			Portee.regler(pres, DISTANCE_SILHOUETTE, rayon, Portee.Mode.JUSQUA, 3.0, true)
+			Portee.regler(loin, DISTANCE_SILHOUETTE, rayon, Portee.Mode.A_PARTIR, 3.0, true)
+	_bois.clear()
+
+
+## Les deux versions d'un paquet ont la même boîte : elles se relaient exactement à la même distance.
+func _paquet_bois(m: Mesh, liste: Array, boite: AABB) -> MultiMeshInstance3D:
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = m
+	multi.instance_count = liste.size()
+	for i in liste.size():
+		multi.set_instance_transform(i, liste[i])
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multi
+	instance.custom_aabb = boite
+	if garder_lots:
+		instance.set_meta("lots", [liste, []])
+	add_child(instance)
+	return instance
 
 
 # ---------------------------------------------------------------- montagnes lointaines

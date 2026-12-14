@@ -223,7 +223,7 @@ func _construire_jeu() -> void:
 		_boutons_haut.append(b)
 		_jeu.add_child(b)
 
-	_aide = ThemeLife.texte("E ou clic gauche : attraper   ·   Ctrl ou clic droit : élan   ·   Espace : saut (maintenu : planer)",
+	_aide = ThemeLife.texte("E ou clic gauche : attraper   ·   Ctrl ou clic droit : élan   ·   Espace : saut (maintenu : planer)   ·   Molette : zoom",
 			ThemeLife.TAILLE_PETIT, Color(ThemeLife.BLANC, 0.9))
 	_aide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_jeu.add_child(_aide)

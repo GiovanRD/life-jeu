@@ -5,8 +5,8 @@ extends Node
 ## volumétrique avec rayons de lumière, halo lumineux (glow), tonemapping AgX et étalonnage.
 ##
 ## `eveil(t)` fait passer la place du crépuscule bleu-gris endormi (0) au coucher de soleil doré
-## éclatant (1), en douceur (Tween ~2 s). `qualite(n)` règle le coût du rendu : 0 bas, 1 moyen,
-## 2 haut (par défaut), 3 ultra.
+## éclatant (1), en douceur (Tween ~2 s). `choisir_qualite(n)` règle le coût du rendu : 0 bas, 1 moyen,
+## 2 haut, 3 ultra, AUTO.
 
 const CIEL_HDR := "res://textures/ciel/belfast_sunset_puresky_4k.hdr"
 ## Position horizontale (u) du soleil dans le panorama HDR, mesurée sur l'image.
@@ -15,6 +15,7 @@ const U_SOLEIL_HDR := 0.6045
 ## sans que les falaises et les viaducs ne plongent la place dans l'ombre.
 const AZIMUT_SOLEIL := Vector2(0.55, 0.83)
 const DUREE_TRANSITION := 2.0
+const AUTO := -1
 
 ## Réglages qui changent avec l'éveil : [endormi, éveillé].
 const REGLAGES := {
@@ -45,10 +46,18 @@ var soleil: DirectionalLight3D
 var ciel: ShaderMaterial
 ## Niveau de qualité courant (0..3).
 var niveau := 2
+## Vrai quand le jeu règle lui-même la qualité d'après la fluidité mesurée.
+var automatique := false
+var _mesure_active := false
 ## Éveil courant (animé).
 var t_eveil := 0.0
 
 var _tween: Tween
+var _finesse := 1.0        # part de la résolution du niveau, baissée par le mode Auto
+var _horloge := 0.0
+var _lent := 0
+var _fluide := 0
+var _remontees := 0
 
 
 func _ready() -> void:
@@ -140,6 +149,7 @@ func _ready() -> void:
 	ciel.set_shader_parameter("rotation", U_SOLEIL_HDR - (atan2(vers.x, -vers.z) / TAU + 0.5))
 
 	qualite(niveau)
+	get_window().size_changed.connect(_regler_finesse)
 	_appliquer(0.0)
 
 
@@ -155,26 +165,37 @@ func eveil(t: float) -> void:
 	_tween.tween_method(_appliquer, t_eveil, t, DUREE_TRANSITION).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
-## 0 bas, 1 moyen, 2 haut (par défaut), 3 ultra.
+## Niveau choisi par le joueur : 0 bas, 1 moyen, 2 haut, 3 ultra, ou AUTO (le jeu s'adapte à l'appareil).
+func choisir_qualite(n: int) -> void:
+	automatique = n == AUTO
+	_finesse = 1.0
+	_lent = 0
+	_fluide = 0
+	_remontees = 0
+	qualite(Demo.qualite_par_defaut() if automatique else n)
+
+
+## 0 bas, 1 moyen, 2 haut, 3 ultra.
+## Bas et moyen sont faits pour les téléphones et les cartes graphiques intégrées : pas de reflets d'écran,
+## de brouillard volumétrique ni de MSAA, ombres en deux tranches, image calculée plus petite puis agrandie.
 func qualite(n: int) -> void:
 	niveau = clampi(n, 0, 3)
 	var e := environnement
 	var vp := get_viewport() if is_inside_tree() else null
-	# Anticrénelage : SMAA + MSAA (2x moyen/haut, 4x ultra). Pas de TAA : les papillons (transparents,
-	# sans vecteurs de mouvement) laisseraient des traînées. Rendu 3D : bas 0,7 bilinéaire, moyen 0,8 FSR 1,
-	# haut et ultra en pleine résolution.
+	# Pas de TAA : les papillons (transparents, sans vecteurs de mouvement) laisseraient des traînées.
 	if vp:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if niveau == 1 else Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = [0.7, 0.8, 1.0, 1.0][niveau]
 		vp.fsr_sharpness = 0.35
 		vp.use_taa = false
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
-		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][niveau]
-		vp.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][niveau]
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if niveau == 0 else Viewport.SCREEN_SPACE_AA_SMAA
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][niveau]
+		vp.mesh_lod_threshold = [5.0, 3.0, 1.0, 0.5][niveau]
+		_regler_finesse()
+	Portee.changer_niveau(get_tree() if is_inside_tree() else null, niveau)
 	e.ssao_enabled = niveau >= 1
 	e.ssil_enabled = niveau >= 2
-	e.ssr_enabled = niveau >= 1
-	e.volumetric_fog_enabled = niveau >= 1
+	e.ssr_enabled = niveau >= 2
+	e.volumetric_fog_enabled = niveau >= 2
 	e.sdfgi_enabled = niveau >= 3
 	if niveau >= 3:
 		e.sdfgi_use_occlusion = true
@@ -182,22 +203,77 @@ func qualite(n: int) -> void:
 		e.sdfgi_min_cell_size = 0.4
 		e.sdfgi_energy = 0.8
 	RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
-			RenderingServer.ENV_SSAO_QUALITY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
+			RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
 			RenderingServer.ENV_SSAO_QUALITY_HIGH][niveau], niveau < 3, 0.5, 2, 50.0, 300.0)
 	RenderingServer.environment_set_ssil_quality([RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 			RenderingServer.ENV_SSIL_QUALITY_LOW, RenderingServer.ENV_SSIL_QUALITY_LOW,
 			RenderingServer.ENV_SSIL_QUALITY_MEDIUM][niveau], true, 0.5, 4, 50.0, 300.0)
 	RenderingServer.environment_set_volumetric_fog_volume_size([64, 64, 96, 160][niveau], [48, 48, 64, 128][niveau])
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][niveau], true)
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096, 8192][niveau], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
 			RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 			RenderingServer.SHADOW_QUALITY_SOFT_HIGH][niveau])
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if niveau == 0 \
+	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if niveau <= 1 \
 			else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	soleil.directional_shadow_max_distance = [90.0, 140.0, 170.0, 220.0][niveau]
+	# La première tranche d'ombre couvre les environs immédiats (une douzaine de mètres) à tous les niveaux.
+	soleil.directional_shadow_split_1 = 0.22 if niveau <= 1 else 0.06
+	soleil.directional_shadow_blend_splits = niveau >= 2
+	soleil.directional_shadow_max_distance = [50.0, 80.0, 170.0, 220.0][niveau]
 	environnement.sky.radiance_size = Sky.RADIANCE_SIZE_128 if niveau <= 1 else Sky.RADIANCE_SIZE_256
 
+
+## Taille de l'image 3D : une part de l'écran, sans dépasser un nombre de lignes (un téléphone récent a un
+## écran bien plus fin que ce que sa puce peut dessiner). L'interface reste toujours en pleine résolution.
+func _regler_finesse() -> void:
+	var vp := get_viewport()
+	var hauteur := maxf(1.0, get_window().size.y)
+	var echelle: float = minf([0.67, 0.75, 1.0, 1.0][niveau], float([640, 760, 1440, 4320][niveau]) / hauteur)
+	vp.scaling_3d_scale = clampf(echelle * _finesse, 0.3, 1.0)
+
+
+## Mode Auto : chaque seconde, on regarde le nombre d'images par seconde. Trop lent trois secondes de suite :
+## image un peu moins fine, puis niveau inférieur. Fluide longtemps : on rend un peu de finesse.
+func _process(delta: float) -> void:
+	if not automatique or not _mesure_active or get_tree().paused:
+		return
+	_horloge += delta
+	if _horloge < 1.0:
+		return
+	_horloge = 0.0
+	observer(Engine.get_frames_per_second())
+
+
+## Allumé par Demo pendant la partie seulement ; les premières secondes ne comptent pas.
+func mesurer(oui: bool) -> void:
+	_mesure_active = oui
+	_horloge = 0.0
+	_lent = -5
+	_fluide = 0
+
+
+func observer(images: float) -> void:
+	var ecran := DisplayServer.screen_get_refresh_rate()
+	var voulu := minf(45.0, ecran * 0.75) if ecran > 0.0 else 45.0
+	_lent = _lent + 1 if images < voulu else 0
+	_fluide = _fluide + 1 if images > voulu * 1.25 else 0
+	if _lent >= 3:
+		_lent = 0
+		_fluide = 0
+		if _finesse > 0.75:
+			_finesse -= 0.13
+			_regler_finesse()
+		elif niveau > 0:
+			_finesse = 1.0
+			qualite(niveau - 1)
+		elif _finesse > 0.65:
+			_finesse = 0.62
+			_regler_finesse()
+	elif _fluide >= 20 and _finesse < 1.0 and _remontees < 2:
+		_fluide = 0
+		_remontees += 1
+		_finesse = minf(1.0, _finesse + 0.13)
+		_regler_finesse()
 
 func _appliquer(t: float) -> void:
 	t_eveil = t
