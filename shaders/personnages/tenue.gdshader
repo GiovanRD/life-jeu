@@ -2,6 +2,7 @@
 // paillettes et léger liseré. Remplace le matériau du modèle (aucun passage de rendu en plus).
 //
 // `masque` (outils/preparer_tenues.py) dit où est quoi : rouge = métal, vert = tissu, bleu = gemme.
+// `coutures` est la distance à la couture néon, qui suit le bord des galons et des broderies (0,5 = dessus).
 // Masque noir = peau, visage, cheveux : on sort exactement les valeurs du modèle, sans rien ajouter.
 shader_type spatial;
 render_mode cull_disabled;
@@ -10,6 +11,7 @@ uniform sampler2D couleur : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D matiere : hint_default_white, filter_linear_mipmap, repeat_enable;      // vert = rugosité, bleu = métal
 uniform sampler2D relief : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D masque : hint_default_black, filter_linear_mipmap, repeat_enable;
+uniform sampler2D coutures : hint_default_white, filter_linear_mipmap, repeat_enable;
 
 // Réglages du modèle d'origine.
 uniform float rugosite = 1.0;
@@ -32,6 +34,14 @@ uniform float feu_gemme = 1.0;
 uniform vec3 paillette_teinte : source_color = vec3(1.0, 0.9, 0.7);
 uniform float paillettes = 1.0;              // 0 = aucune (elles ne sont alors pas calculées)
 uniform float lisere_force = 0.05;
+// Coutures néon, comme les filets de la Grande Roue et du Casino : deux couleurs qui ondulent le long du corps.
+uniform vec3 neon_a : source_color = vec3(1.0, 0.54, 0.12);
+uniform vec3 neon_b : source_color = vec3(1.0, 0.25, 0.71);
+uniform float neon = 3.0;                    // 0 = éteint
+uniform float neon_trait = 0.0022;           // demi-épaisseur du trait, en mètres
+const float PORTEE = 0.016;                  // la même valeur que dans outils/preparer_tenues.py
+
+varying vec3 corps;
 
 // Les paillettes sont des points posés au hasard dans une grille de la texture. La grille suit la taille à
 // l'écran : un point fait toujours un à deux pixels, jamais moins, donc rien ne grésille de loin.
@@ -56,11 +66,16 @@ float couche(vec2 uv, float grille, float pixel, vec3 n, float temps) {
 	return point * eclat * (0.25 + 0.75 * h.z * h.z) * smoothstep(2.0, 4.5, case_px);
 }
 
+void vertex() {
+	corps = VERTEX;
+}
+
 void fragment() {
 	vec3 base = texture(couleur, UV).rgb;
 	vec3 mat = texture(matiere, UV).rgb;
 	vec3 creux = texture(relief, UV).rgb;
 	vec3 m = texture(masque, UV).rgb;
+	float metre = min(length(dFdx(VERTEX)), length(dFdy(VERTEX)));      // taille d'un pixel sur le tissu
 	vec2 pas = max(abs(dFdx(UV)), abs(dFdy(UV)));
 
 	ALBEDO = base;
@@ -113,6 +128,17 @@ void fragment() {
 			float p = couche(UV, exp2(bas), pixel, n, TIME) * (1.0 - f) + couche(UV + 0.37, exp2(bas + 1.0), pixel, n, TIME) * f;
 			lueur += paillette_teinte * (p * zone * paillettes * 4.0);
 		}
+
+		// Couture néon : un trait vif et sa lueur sur le tissu. De loin, le trait garde un pixel de large.
+		float ecart = abs(texture(coutures, UV).r - 0.5) * 2.0 * PORTEE;
+		float large = max(neon_trait, metre * 0.8);
+		float trait = (1.0 - smoothstep(large * 0.5, large * 1.4, ecart)) * mix(0.55, 1.0, neon_trait / large);
+		float halo = max(1.0 - ecart / PORTEE, 0.0);
+		halo *= halo * halo;
+		vec3 teinte = mix(neon_a, neon_b, 0.5 + 0.5 * sin(corps.y * 3.2 + corps.x * 1.6 - TIME * 0.8));
+		float onde = 0.5 + 0.5 * sin(corps.y * 5.0 - TIME * 2.2);
+		float souffle = 0.85 + 0.45 * onde * onde * onde * onde;
+		lueur += teinte * (neon * souffle * part * (trait + 0.14 * halo)) + vec3(0.16 * neon * trait * part);
 		EMISSION = lueur;
 	}
 }

@@ -5,7 +5,7 @@
 Chaque vue est « clip:temps:angle » (angle 0 = de face, 180 = de dos) ; « repos:0:0 » = pose de repos.
 Sert à contrôler un modèle (peau, cape, textures) quand on ne veut pas lancer le jeu.
 """
-import io, json, struct, sys
+import io, json, os, struct, sys
 import numpy as np
 from PIL import Image
 
@@ -238,7 +238,8 @@ def couche(uv, grille, pixel, n, temps):
 
 REGLAGES = {"or_teinte": (1., .78, .42), "or_plein": .16, "or_rugosite": .3, "reflet": (.35, .75, .55), "reflet_force": .16,
             "tissu_gain": 1.15, "tissu_rugosite": .52, "clair_rugosite": .42, "feu_gemme": 1., "paillettes": 1.,
-            "paillette_teinte": (1., .9, .7), "lisere_force": .05, "tissu_lustre": .26}
+            "paillette_teinte": (1., .9, .7), "lisere_force": .05, "tissu_lustre": .26,
+            "neon": 3., "neon_trait": .0022, "neon_a": (1., .54, .12), "neon_b": (1., .25, .71)}
 
 
 def lineaire(c):
@@ -285,7 +286,8 @@ def apercu(g, masque, reglages=None, angle=0.0, taille=(460, 760), cadre=(0, -0.
     n = norme(ta * creux[..., :1] + bi * creux[..., 1:] + n * np.sqrt(np.maximum(0, 1 - (creux ** 2).sum(-1, keepdims=True))))
     alb, rug, met, spec, lueur = base, mat[..., 1], mat[..., 2], np.full((h, l), .5), np.zeros_like(base)
     if masque is not None:
-        m = lire_texture(masque, uv)
+        zones = lire_texture(masque, uv)
+        m = zones[..., :3]
         mr, mg, mb = (m[..., i:i + 1] for i in range(3))
         fc = np.clip(n[..., 2:3], 0, 1)
         bord = (1 - fc) ** 3
@@ -313,6 +315,15 @@ def apercu(g, masque, reglages=None, angle=0.0, taille=(460, 760), cadre=(0, -0.
         p = couche(uv, 2 ** bas, pixel, n, temps) * (1 - f) + couche(uv + .37, 2 ** (bas + 1), pixel, n, temps) * f
         zone = doux(.5, .9, mg) * .75 + mr
         lu = lu + lineaire(r["paillette_teinte"]) * p[..., None] * zone * r["paillettes"] * 4
+        if masque.shape[2] > 3:                            # couture néon
+            portee, hauteur = .016, cadre[1] + (h - np.arange(h)[:, None, None]) / e
+            ecart = np.abs(zones[..., 3:] - .5) * 2 * portee
+            large = max(r['neon_trait'], .8 / e)
+            trait = (1 - doux(large * .5, large * 1.4, ecart)) * mel(.55, 1, r['neon_trait'] / large)
+            cote = (cadre[0] + (np.arange(l)[None, :, None] - l / 2) / e) * np.cos(a)
+            teinte = mel(lineaire(r['neon_a']), lineaire(r['neon_b']), .5 + .5 * np.sin(hauteur * 3.2 + cote * 1.6 - temps * .8))
+            souffle = .85 + .45 * (.5 + .5 * np.sin(hauteur * 5 - temps * 2.2)) ** 4
+            lu = lu + teinte * r['neon'] * souffle * part * (trait + .14 * np.maximum(1 - ecart / portee, 0) ** 3) + .16 * r['neon'] * trait * part
         lueur = np.where(ok, lu, 0)
     # Éclairage : ambiante, deux lumières directionnelles et le studio en reflet.
     nv = np.clip(n[..., 2], .02, 1)
@@ -335,6 +346,11 @@ def apercu(g, masque, reglages=None, angle=0.0, taille=(460, 760), cadre=(0, -0.
         x = rug[..., None] * np.array([-1, -.0275, -.572, .022]) + np.array([1, .0425, 1.04, -.04])
         k = np.minimum(x[..., 0] ** 2, 2 ** (-9.28 * nv)) * x[..., 0] + x[..., 1]
         coul = coul + studio(refl, rug) * (f0 * (-1.04 * k + x[..., 2])[..., None] + (1.04 * k + x[..., 3])[..., None])
+    if masque is not None and r.get('halo', 1):            # halo de l'image (glow), grossièrement
+        import cv2
+        vif = np.where(plein[..., None], np.maximum(coul - 1., 0), 0).astype(np.float32)
+        coul = coul + sum(cv2.GaussianBlur(vif, (0, 0), s) for s in (3, 8, 18)) * .35
+        plein = np.ones_like(plein) if r.get('halo') == 2 else plein
     filmique = lambda v: (v * (.22 * v + .03) + .002) / (v * (.22 * v + .3) + .06) - .002 / .06
     s = np.clip(filmique(np.maximum(coul, 0) * 2.0) / filmique(np.array(11.2 * 0.18)), 0, 1)
     s = np.where(s <= .0031308, s * 12.92, 1.055 * s ** (1 / 2.4) - .055)
@@ -349,6 +365,9 @@ if __name__ == "__main__":
         k = sys.argv.index("--eclat")
         modele = Glb(sys.argv[1])
         m = np.asarray(Image.open(sys.argv[k + 1]).convert("RGB")) / 255.0
+        trait = sys.argv[k + 1].replace("_masque", "_coutures")       # rangé avec le masque pour l'aperçu
+        if trait != sys.argv[k + 1] and os.path.exists(trait):
+            m = np.dstack([m, np.asarray(Image.open(trait).convert("L")) / 255.0])
         regl = json.loads(sys.argv[k + 2]) if len(sys.argv) > k + 2 else {}
         vues = [dict(angle=20), dict(angle=180), dict(angle=0, cadre=(0, 1.36, .56), taille=(640, 640)),
                 dict(angle=-40, cadre=(0, .95, .75), taille=(640, 640))]
