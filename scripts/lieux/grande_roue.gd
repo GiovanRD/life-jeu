@@ -90,6 +90,7 @@ func construire() -> void:
 	_construire_gare()
 	_construire_parvis()
 	_construire_bassin()
+	_construire_arcade()
 	_construire_jardins()
 	_terminer()
 	temps = PlanLieux.horloge()
@@ -1170,6 +1171,19 @@ func _construire_bassin() -> void:
 	_lueur(_l(BASSIN.x, 1.6, BASSIN.y), Color("ff9ad8"), 1.1, 7.0)
 	_lanterne_papillon(_l(BASSIN.x - 3.4, 0, BASSIN.y + 5.6), 1.6, atan2(_b.z.x, _b.z.z), true)
 	_banc(_l(-5.2, 0.05, 29.2), _b * _ry(2.88))     # au bord de la place, face à la roue
+
+
+## Les bornes d'arcade de Méphisto, en arc à gauche de la place, tournées vers elle.
+func _construire_arcade() -> void:
+	var salle := JeuArcade.rangee()
+	salle.transform = Transform3D(_b * _ry(PI * 0.5), _l(-10.2, 0.06, 29.6))
+	add_child(salle)
+	var dalle := PackedVector2Array()
+	for q: Vector2 in [Vector2(-11.2, 24.6), Vector2(-6.4, 24.6), Vector2(-5.4, 29.6), Vector2(-6.4, 34.6), Vector2(-11.2, 34.6)]:
+		dalle.append(_l2(q.x, q.y))
+	_plan_eau(dalle, 0.055, "dalles_claires")
+	for z: float in [24.3, 34.9]:
+		_lanterne_papillon(_l(-10.6, 0, z), 1.6, atan2(_b.x.x, _b.x.z), false)
 
 
 func _construire_jardins() -> void:

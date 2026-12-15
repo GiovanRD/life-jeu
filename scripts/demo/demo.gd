@@ -108,6 +108,9 @@ func _ready() -> void:
 	regicide.name = "TableRegicide"
 	regicide.reseau = reseau
 	add_child(regicide)
+	for id: String in CatalogueArcade.JEUX:      # une table partagée par jeu de la salle d'arcade
+		if CatalogueArcade.existe(id):
+			add_child(TableArcade.creer(id, reseau))
 
 	place_eveil = PlaceEveil.new()
 	place_eveil.name = "PlaceEveil"
