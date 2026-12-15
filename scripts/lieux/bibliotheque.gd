@@ -1036,6 +1036,9 @@ func _salon() -> void:
 	plateau.height = 0.9
 	_solide(plateau, Transform3D(Basis(), CENTRE + Vector3(0, SOL + 0.45, 0)))
 	var y := SOL + 0.9
+	var regicide := JeuRegicide.creer()      # le jeu de cartes au milieu de la table, tourné vers l'entrée
+	regicide.transform = Transform3D(Basis(Vector3.UP, PI), CENTRE + Vector3(0, SOL, 0))
+	add_child(regicide)
 	for a: float in [30.0, 210.0]:
 		_lot_dedans(_vase(), "bronze", _t(_pos(a, 0.95, y), Vector3.ONE * 0.24))
 		_hortensia(_pos(a, 0.95, y + 0.16), 0.42, VIOLETS)

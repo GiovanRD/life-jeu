@@ -104,6 +104,10 @@ func _ready() -> void:
 	reseau.name = "Reseau"
 	reseau.joueur = joueur
 	add_child(reseau)
+	var regicide := TableRegicide.new()      # la même table pour tous les joueurs de la partie
+	regicide.name = "TableRegicide"
+	regicide.reseau = reseau
+	add_child(regicide)
 
 	place_eveil = PlaceEveil.new()
 	place_eveil.name = "PlaceEveil"

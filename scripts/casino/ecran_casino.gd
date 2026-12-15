@@ -259,6 +259,7 @@ func _plus_tard(delai: float, action: Callable) -> void:
 func bouton(texte: String, r: Rect2, action: Callable, principal := false, taille := 26) -> Button:
 	var b := ThemeLife.bouton(texte, action, principal)
 	b.custom_minimum_size = Vector2.ZERO
+	scene.add_child(b)      # avant de lire son style : hors de l'arbre, il n'a pas encore le thème du jeu
 	b.add_theme_font_size_override("font_size", taille)
 	for etat in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var s := b.get_theme_stylebox(etat).duplicate() as StyleBoxFlat
@@ -270,7 +271,6 @@ func bouton(texte: String, r: Rect2, action: Callable, principal := false, taill
 	b.position = r.position
 	b.size = r.size
 	b.pivot_offset = r.size * 0.5
-	scene.add_child(b)
 	return b
 
 

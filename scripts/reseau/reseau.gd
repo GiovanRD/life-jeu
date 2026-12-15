@@ -146,6 +146,12 @@ func noms_joueurs() -> PackedStringArray:
 	return noms
 
 
+## Le nom d'un autre joueur de la partie (celui de la table de Régicide, par exemple).
+func pseudo_de(id: int) -> String:
+	var d := _distants.get(id) as JoueurDistant
+	return d.pseudo if d and d.pseudo != "…" else "Voyageur"
+
+
 ## Position de chaque joueur de la partie (soi compris), par identifiant réseau. Un joueur dont on n'a
 ## encore reçu aucune position (il reste invisible jusque-là) n'y figure pas : il n'est pas à l'origine.
 func positions_joueurs() -> Dictionary:
