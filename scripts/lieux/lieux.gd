@@ -14,6 +14,7 @@ const SCRIPTS := {
 	"roue": "res://scripts/lieux/grande_roue.gd",
 	"gardiens": "res://scripts/lieux/sentier_gardiens.gd",
 	"bibliotheque": "res://scripts/lieux/bibliotheque.gd",
+	"casino": "res://scripts/lieux/casino.gd",
 }
 
 ## Le joueur suivi (posé par Demo).

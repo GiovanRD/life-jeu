@@ -11,6 +11,7 @@ extends Node3D
 
 const SCENE_TERRAIN := "res://scenes/terrain_monde.tscn"
 const DEPART := Vector3(0, 0, 24.0)
+const REPOS_ANNONCE_MS := 20000
 
 var ambiance: Ambiance
 var place: GrandePlace
@@ -24,11 +25,16 @@ var hud: Hud
 var juice: Juice
 var son: Son
 var lieux: Lieux
+var monnaie: Monnaie
+var interaction: Interaction
+var gains: Gains
 
 var _terrain: Terrain3D
 var _arguments := PackedStringArray()
 var _tache_paysage := -1
 var _chargement: EcranChargement
+var _dernier_lieu := ""
+var _instant_lieu := -REPOS_ANNONCE_MS
 
 
 func _ready() -> void:
@@ -79,7 +85,16 @@ func _ready() -> void:
 	_terrain.collision_target = joueur
 	_terrain.clipmap_target = joueur
 
-	# Les cinq lieux autour de la Cité et la promenade (construits dans un autre fil).
+	# La monnaie du joueur, et les objets qu'on utilise avec E (tables et machines du casino…).
+	monnaie = Monnaie.new()
+	monnaie.name = "Monnaie"
+	add_child(monnaie)
+	interaction = Interaction.new()
+	interaction.name = "Interaction"
+	interaction.joueur = joueur
+	add_child(interaction)
+
+	# Les lieux autour de la Cité et la promenade (construits dans un autre fil).
 	lieux = Lieux.new()
 	lieux.name = "Lieux"
 	lieux.joueur = joueur
@@ -100,6 +115,10 @@ func _ready() -> void:
 	partie.name = "Partie"
 	partie.reseau = reseau
 	add_child(partie)
+	gains = Gains.new()
+	gains.name = "Gains"
+	gains.partie = partie
+	add_child(gains)
 
 	nuee = Nuee.new()
 	nuee.name = "Nuee"
@@ -121,6 +140,9 @@ func _ready() -> void:
 	hud.reseau = reseau
 	hud.place_eveil = place_eveil
 	hud.ambiance = ambiance
+	hud.interaction = interaction
+	hud.gains = gains
+	hud.chat = chat
 	add_child(hud)
 
 	_brancher()
@@ -185,6 +207,9 @@ func _attendre_le_monde() -> void:
 		var c := PlanLieux.centre(id)
 		var oeil := c.lerp(Vector2.ZERO, 34.0 / c.length())
 		vues.append([Vector3(oeil.x, Relief.hauteur(oeil.x, oeil.y) + 5.0, oeil.y), Vector3(c.x, Relief.hauteur(c.x, c.y) + 3.0, c.y)])
+	var casino := PlanLieux.centre("casino")       # l'intérieur du casino, que les vues de dehors ne montrent pas
+	for cote: float in [0.0, 9.0]:
+		vues.append([Vector3(casino.x, 3.0, casino.y + cote), Vector3(casino.x + 8.0 - cote * 2.0, 1.5, casino.y - 9.0 + cote)])
 	_chargement.avancement = 0.6
 	await _chargement.preparer_vues(self, vues)
 	_chargement.fermer()
@@ -203,15 +228,26 @@ func _brancher() -> void:
 			ambiance.eveil(clampf(e / 100.0, 0.0, 1.0) * 0.8))
 	place_eveil.final_termine.connect(partie.fin_du_final)
 	partie.etat_change.connect(_sur_etat)
-	lieux.entree_lieu.connect(func(nom: String) -> void:
-		if partie.etat != Partie.Etat.TITRE:
-			hud.annoncer(nom, Color("ffdf9e")))
+	lieux.entree_lieu.connect(_sur_lieu)
 	# Partie démarrée avec de l'énergie, ou invité qui arrive en cours de partie : la musique suit
 	# (la place, elle, est réglée par Nuee).
 	if partie.has_signal("resynchro"):
 		partie.resynchro.connect(func(n: int) -> void:
 			if partie.etat == Partie.Etat.JEU:
 				son.musique_palier(n))
+
+
+## Arrivée dans un lieu : son nom s'affiche, et il rapporte des pièces la première fois. Quand on longe la
+## limite, le même lieu n'est pas annoncé sans arrêt.
+func _sur_lieu(nom: String) -> void:
+	if partie.etat != Partie.Etat.JEU:
+		return
+	var pieces := gains.decouverte(PlanLieux.lieu(Vector2(joueur.global_position.x, joueur.global_position.z)))
+	var maintenant := Time.get_ticks_msec()
+	if pieces > 0 or nom != _dernier_lieu or maintenant - _instant_lieu > REPOS_ANNONCE_MS:
+		hud.annoncer_lieu(nom, pieces)
+	_dernier_lieu = nom
+	_instant_lieu = maintenant
 
 
 func _sur_etat(e: int) -> void:

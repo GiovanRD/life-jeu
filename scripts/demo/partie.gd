@@ -38,6 +38,8 @@ const RATTRAPAGE_DEBUT := 360.0
 const RATTRAPAGE_PLEIN := 600.0
 
 var reseau: Reseau
+## Emplacement des records ("" = rien n'est lu ni gardé : lancements automatiques, voir Monnaie).
+var fichier_records := FICHIER_RECORDS
 var energie_depart := 0.0
 var etat: int = Etat.TITRE
 var score := 0
@@ -67,6 +69,8 @@ var _demandes := {}            # id invité -> instant de sa dernière demande (
 
 
 func _ready() -> void:
+	if fichier_records == FICHIER_RECORDS and Monnaie.lancement_automatique():
+		fichier_records = ""
 	multiplayer.peer_connected.connect(_sur_arrivee)
 	multiplayer.peer_disconnected.connect(func(id: int) -> void: _demandes.erase(id))
 
@@ -302,7 +306,8 @@ func _atteindre_palier(n: int) -> void:
 
 func _stats_et_records() -> Dictionary:
 	var f := ConfigFile.new()
-	f.load(FICHIER_RECORDS)
+	if fichier_records != "":
+		f.load(fichier_records)
 	var record_score: int = f.get_value("records", "score", 0)
 	var record_combo: int = f.get_value("records", "combo", 0)
 	var record_temps: float = f.get_value("records", "temps", 0.0)
@@ -328,7 +333,8 @@ func _stats_et_records() -> Dictionary:
 	f.set_value("records", "combo", record_combo)
 	f.set_value("records", "temps", record_temps)
 	f.set_value("records", "parties", int(f.get_value("records", "parties", 0)) + 1)
-	f.save(FICHIER_RECORDS)
+	if fichier_records != "":
+		f.save(fichier_records)
 	return {
 		"score": score, "meilleur_combo": meilleur_combo, "temps": temps, "par_type": par_type.duplicate(),
 		"record_score": record_score, "record_combo": record_combo, "record_temps": record_temps,

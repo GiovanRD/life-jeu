@@ -14,6 +14,7 @@ const OUVERTURES := [
 	[Vector2(115.2, -105.4), 2.2],    # Jardin des Glycines, allée du kiosque
 	[Vector2(115.6, 50.8), 3.6],      # Grande Roue
 	[Vector2(-42.0, 140.0), 9.7],     # parvis de la Bibliothèque
+	[Vector2(20.0, -128.5), 2.6],     # tapis rouge du Casino
 ]
 
 

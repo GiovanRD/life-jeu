@@ -1,6 +1,6 @@
 class_name BoutonRond
 extends Button
-## Petit bouton rond violet et or avec une icône dessinée en code (menu, photo, amis), comme les
+## Petit bouton rond violet et or avec une icône dessinée en code (menu, carte, photo, amis…), comme les
 ## boutons ronds de l'image de référence. Il marche au doigt comme à la souris.
 
 var icone := "menu"
@@ -47,6 +47,27 @@ func _draw() -> void:
 			draw_circle(c + Vector2(s * 0.5, -s * 0.45), s * 0.28, Color(o, 0.7))
 			draw_arc(c + Vector2(-s * 0.45, s * 0.75), s * 0.6, PI, TAU, 16, o, 4.0, true)
 			draw_arc(c + Vector2(s * 0.5, s * 0.55), s * 0.5, PI, TAU, 16, Color(o, 0.7), 3.5, true)
+		"carte":
+			# Une carte pliée en trois volets, avec un repère.
+			var haut := [-0.75, -0.45, -0.75, -0.45]
+			var bord := PackedVector2Array()
+			for k in 4:
+				bord.append(c + Vector2(lerpf(-s, s, k / 3.0), s * haut[k]))
+			for k in 4:
+				bord.append(c + Vector2(lerpf(s, -s, k / 3.0), s * (haut[3 - k] + 1.3)))
+			bord.append(bord[0])
+			draw_polyline(bord, o, 3.0, true)
+			for k in [1, 2]:
+				draw_line(bord[k], bord[7 - k], Color(o, 0.6), 2.0, true)
+			draw_circle(c + Vector2(s * 0.66, -s * 0.05), s * 0.17, o)
+		"plus":
+			draw_line(c + Vector2(-s, 0), c + Vector2(s, 0), o, 4.0, true)
+			draw_line(c + Vector2(0, -s), c + Vector2(0, s), o, 4.0, true)
+		"moi":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.75, s * 0.8), c + Vector2(0, s * 0.35),
+					c + Vector2(-s * 0.75, s * 0.8)]), o)
+		"moins":
+			draw_line(c + Vector2(-s, 0), c + Vector2(s, 0), o, 4.0, true)
 		"retour":
 			draw_line(c + Vector2(-s, -s), c + Vector2(s, s), o, 4.0, true)
 			draw_line(c + Vector2(-s, s), c + Vector2(s, -s), o, 4.0, true)

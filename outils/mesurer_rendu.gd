@@ -13,6 +13,8 @@ const VUES := {
 	"Gardiens": [Vector3(96, 2.5, 124), Vector3(70, 3, 138)],
 	"Bibliotheque": [Vector3(-42, 2.5, 132), Vector3(-42, 5, 157)],
 	"Bibliotheque vers Cite": [Vector3(-42, 2.5, 140), Vector3(0, 5, 0)],
+	"Casino dehors": [Vector3(20, 2.5, -122), Vector3(20, 5, -150)],
+	"Casino dedans": [Vector3(20, 2.5, -143), Vector3(20, 3, -165)],
 }
 
 

@@ -2,22 +2,32 @@ class_name Hud
 extends CanvasLayer
 ## L'interface de la démo « Le Réveil de la Chrysalide » : écran titre (survol puis plongeon de la caméra),
 ## score qui défile, combo, jauge d'énergie en papillon, chiffres qui s'envolent depuis les captures,
-## bannières de palier, recharge de l'élan, résultats, pause (qualité, jouer à plusieurs) et commandes
-## tactiles. Le style (couleurs, polices, tailles) est centralisé dans `ThemeLife`.
+## bannières de palier, recharge de l'élan, résultats, pause (qualité, jouer à plusieurs, commandes), carte,
+## compteur de pièces, « E : … » près de ce qu'on peut utiliser, et commandes tactiles.
+## Le style (couleurs, polices, tailles) est centralisé dans `ThemeLife`.
 ##
-## Raccourcis PC : Échap = pause, P = photo, J = jouer à plusieurs.
+## Les écrans de jeu du casino (voir `Interaction`) s'ouvrent dans `_ecrans`, sous la pause : pendant ce temps le
+## HUD et les commandes tactiles sont cachés, seul le compteur de pièces reste. `_montrer_ou_cacher` décide seul
+## de ce qui se voit, selon l'état de la partie, la carte et l'écran ouvert.
+##
+## Raccourcis PC : Échap = fermer ou pause, M = carte, E = interagir, P = photo, J = jouer à plusieurs.
 ## Test : « --tactile » force l'affichage des commandes tactiles, « --encoche » simule les marges
 ## de sécurité d'un iPhone en paysage.
 
 const RECHARGE_ELAN := 1.15          # durée de l'élan + recharge (docs/DEMO.md), si Joueur ne l'expose pas
 const MARGE := 18.0
+const GRANDS_BOUTONS := ["menu", "carte"]      # les autres boutons ronds sont plus petits et plus discrets
 
 var partie: Partie
 var joueur: Joueur
 var reseau: Reseau
 var place_eveil: PlaceEveil
 var ambiance: Ambiance
+var interaction: Interaction
+var gains: Gains
+var chat: Chat
 var controles: ControlesTactiles
+var carte: Carte
 
 var _racine: Control
 var _jeu: Control
@@ -39,6 +49,18 @@ var _flash: ColorRect
 var _message: Label
 var _attente_hote: Label
 var _temps_attente := 0.0
+var _ecrans: Control                 # calque des écrans de jeu (Interaction.calque)
+var _pieces: CompteurPieces
+var _repere: RepereJeu
+var _bulle: BulleAction
+var _nom_lieu: Label
+var _detail_lieu: Label
+var _tween_lieu: Tween
+var _tween_message: Tween
+var _proposition := ""
+var _carte_ouverte := false
+var _en_photo := false
+var _fermeture_attendue := false     # la partie finit : l'écran de jeu se ferme dès que son tour est joué
 
 var _marges := Vector4.ZERO
 var _tactile := true
@@ -78,6 +100,16 @@ func _ready() -> void:
 	_racine.add_child(_banniere)
 	_couche_chiffres = _calque()
 	_couche_chiffres.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_nom_lieu = _texte_centre(42, ThemeLife.OR_CLAIR)
+	ThemeLife.en_titre(_nom_lieu)
+	_detail_lieu = _texte_centre(ThemeLife.TAILLE_NORMAL, CompteurPieces.CUIVRE_CLAIR)
+
+	_ecrans = _calque()
+	_ecrans.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_pieces = CompteurPieces.new()
+	_racine.add_child(_pieces)
+	_pieces.visible = false
+	_construire_carte()
 
 	_titre = EcranTitre.new()
 	_titre.place_eveil = place_eveil
@@ -118,6 +150,7 @@ func _ready() -> void:
 	_pause = MenuPause.new()
 	_pause.ambiance = ambiance
 	_pause.reseau = reseau
+	_pause.tactile = _tactile
 	_pause.reprendre.connect(_fermer_pause)
 	_pause.retour_titre.connect(func() -> void:
 		_fermer_pause()
@@ -131,10 +164,8 @@ func _ready() -> void:
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_racine.add_child(_flash)
 
-	_message = ThemeLife.texte("", ThemeLife.TAILLE_NORMAL)
-	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_message.modulate.a = 0.0
-	_racine.add_child(_message)
+	_message = _texte_centre(ThemeLife.TAILLE_NORMAL, ThemeLife.BLANC)
+	_brancher_interaction()
 
 	if partie:
 		partie.etat_change.connect(_sur_etat)
@@ -151,6 +182,49 @@ func _ready() -> void:
 	controles.visible = false
 
 
+func _construire_carte() -> void:
+	carte = Carte.new()
+	carte.joueur = joueur
+	carte.chat = chat
+	carte.reseau = reseau
+	carte.visible = false
+	carte.fermee.connect(fermer_carte)
+	carte.repere_change.connect(func(r: Dictionary) -> void: _repere.regler(r))
+	_racine.add_child(carte)
+	_repere.arrive.connect(func(nom: String) -> void:
+		var principal: bool = carte.repere.get("principal", false)
+		carte.retirer_repere()
+		ThemeLife.jouer_son("ui_apparition")
+		if not principal:      # (un lieu s'annonce déjà tout seul, voir `annoncer_lieu`)
+			annoncer("Tu es arrivé au repère" if nom == "Repère" else "Tu es arrivé : " + nom, ThemeLife.OR_CLAIR))
+
+
+func _brancher_interaction() -> void:
+	if interaction:
+		interaction.calque = _ecrans
+		interaction.actif = false
+		interaction.proposition.connect(_sur_proposition)
+		interaction.ecran_ouvert.connect(func(_e: Control) -> void:
+			controles.relacher_tout()
+			_montrer_ou_cacher())
+		interaction.ecran_ferme.connect(func() -> void:
+			_fermeture_attendue = false
+			_montrer_ou_cacher())
+	if Monnaie.instance:
+		_pieces.montrer(Monnaie.solde())
+		Monnaie.instance.change.connect(func(solde: int, montant: int, _raison: String) -> void:
+			_pieces.montrer(solde, montant))
+
+
+## Un texte centré sur toute la largeur, invisible au départ (messages, nom des lieux).
+func _texte_centre(taille: int, couleur: Color) -> Label:
+	var l := ThemeLife.texte("", taille, couleur)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.modulate.a = 0.0
+	_racine.add_child(l)
+	return l
+
+
 func _calque() -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -163,8 +237,13 @@ func _calque() -> Control:
 
 func _construire_jeu() -> void:
 	_jeu = _calque()
+	_repere = RepereJeu.new()
+	_repere.joueur = joueur
+	_repere.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_jeu.add_child(_repere)
 
 	_cadre_score = PanelContainer.new()
+	_cadre_score.resized.connect(_placer_pieces)
 	var style := ThemeLife.cadre(ThemeLife.VIOLET, 999, 3, 0.0)
 	style.content_margin_left = 10
 	style.content_margin_right = 30
@@ -211,19 +290,18 @@ func _construire_jeu() -> void:
 	_jauge.size = Vector2(250, 96)
 	_jeu.add_child(_jauge)
 
-	for icone in ["menu", "photo", "amis"]:
-		var action := _ouvrir_pause
-		if icone == "photo":
-			action = prendre_photo
-		elif icone == "amis":
-			action = _ouvrir_amis
-		var b := BoutonRond.creer(icone, action, 36.0 if icone == "menu" else 30.0)
-		if icone != "menu":
-			b.modulate.a = 0.85
+	var actions := {"menu": _ouvrir_pause, "carte": ouvrir_carte, "photo": prendre_photo, "amis": _ouvrir_amis}
+	for icone: String in actions:
+		var b := BoutonRond.creer(icone, actions[icone], 36.0 if icone in GRANDS_BOUTONS else 30.0)
 		_boutons_haut.append(b)
 		_jeu.add_child(b)
 
-	_aide = ThemeLife.texte("E ou clic gauche : attraper   ·   Ctrl ou clic droit : élan   ·   Espace : saut (maintenu : planer)   ·   Molette : zoom",
+	_bulle = BulleAction.new()
+	_bulle.avec_touche = not _tactile
+	_bulle.pressed.connect(func() -> void: Interaction.agir())
+	_jeu.add_child(_bulle)
+
+	_aide = ThemeLife.texte("E ou clic : attraper   ·   Ctrl ou clic droit : élan   ·   Espace : saut (maintenu : planer)   ·   M : carte   ·   Échap : menu",
 			ThemeLife.TAILLE_PETIT, Color(ThemeLife.BLANC, 0.9))
 	_aide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_jeu.add_child(_aide)
@@ -256,28 +334,55 @@ func _disposer() -> void:
 	_aide.visible = not _tactile
 	_elan_pc.visible = not _tactile
 	_elan_pc.position = Vector2((t.x - _elan_pc.size.x) / 2.0, t.y - _marges.w - 116)
-	_message.reset_size()
-	_message.size.x = t.x
-	_message.position = Vector2(0, t.y * 0.62)
+	_placer_texte(_message, 0.57)
+	_placer_texte(_nom_lieu, 0.19)
+	_placer_texte(_detail_lieu, 0.19, 54.0)
+	_bulle.centrer(_centre_bulle())
+	_repere.marges = _marges
+	carte.marges = _marges
+	Interaction.marges = _marges
+	_placer_pieces()
 	_zones_boutons.call_deferred()
+
+
+func _placer_texte(l: Label, hauteur: float, decalage := 0.0) -> void:
+	l.reset_size()
+	l.size.x = _racine.size.x
+	l.position = Vector2(0, _racine.size.y * hauteur + decalage)
+
+
+func _centre_bulle() -> Vector2:
+	return Vector2(_racine.size.x / 2.0, _racine.size.y - _marges.w - 152.0)
+
+
+## À droite du score en jeu ; dans le coin (Interaction.RESERVE) pendant un écran de jeu.
+func _placer_pieces() -> void:
+	if _pieces == null:
+		return
+	var coin := Vector2(_marges.x + MARGE, _marges.y + 12.0)
+	if not Interaction.ouvert():
+		coin += Vector2(_cadre_score.size.x + 14.0, (_cadre_score.size.y - _pieces.size.y) / 2.0)
+	_pieces.position = coin
 
 
 func _zones_boutons() -> void:
 	var zones: Array[Rect2] = []
 	for b in _boutons_haut:
 		zones.append(b.get_global_rect().grow(8))
+	if _proposition != "":
+		zones.append(Rect2(_bulle.position, _bulle.size).grow(6))
 	controles.zones_ignorees = zones
 
 
 ## Marges de sécurité, en unités de l'interface : celles de l'appareil (encoche, barre d'accueil)
 ## sur mobile, ou celles d'un iPhone en paysage avec « --encoche ».
 func _calculer_marges() -> Vector4:
+	if OS.get_cmdline_user_args().has("--encoche"):
+		return Vector4(59, 0, 59, 21) * _racine.size.x / 844.0      # iPhone en paysage, quelle que soit la fenêtre
 	var fenetre := Vector2(DisplayServer.window_get_size())
 	if fenetre.x <= 0.0:
 		return Vector4.ZERO
 	var echelle := _racine.size.x / fenetre.x
-	if OS.get_cmdline_user_args().has("--encoche"):
-		return Vector4(177, 0, 177, 63) * echelle
 	if OS.has_feature("mobile"):
 		var sur := DisplayServer.get_display_safe_area()
 		var ecran := Vector2(DisplayServer.screen_get_size())
@@ -290,6 +395,7 @@ func _calculer_marges() -> Vector4:
 func _sur_etat(e: int) -> void:
 	var avant := _etat
 	_etat = e
+	_fermer_pour_etat(e)
 	match e:
 		Partie.Etat.TITRE:
 			get_tree().paused = false
@@ -306,21 +412,23 @@ func _sur_etat(e: int) -> void:
 		Partie.Etat.JEU:
 			_titre.fermer()
 			_personnages.fermer()
+			_score_cible = partie.score
+			_score_affiche = partie.score
+			_jauge.regler(partie.energie, partie.palier, true)
+			if _carte_ouverte or Interaction.ouvert():
+				return      # on rejoint un ami depuis la carte ou une table : rien ne se ferme
 			if joueur:
 				joueur.controle_actif = true
 				if joueur.camera:
 					joueur.camera.make_current()
-			_score_cible = partie.score
-			_score_affiche = partie.score
-			_jauge.regler(partie.energie, partie.palier, true)
 			_montrer_jeu(avant != Partie.Etat.JEU)
 		Partie.Etat.FINAL:
 			if _pause.visible:
 				_fermer_pause()
 			controles.relacher_tout()
-			controles.visible = false
+			_montrer_ou_cacher()
 			_combo.perdre()
-			for c in [_cadre_score, _aide, _elan_pc, _jauge] + _boutons_haut:
+			for c in [_cadre_score, _aide, _elan_pc, _jauge, _repere] + _boutons_haut:
 				create_tween().tween_property(c, "modulate:a", 0.0, 0.6)
 		Partie.Etat.RESULTATS:
 			if _pause.visible:
@@ -330,22 +438,60 @@ func _sur_etat(e: int) -> void:
 				joueur.controle_actif = false
 
 
+## Avant un changement d'état : la carte se ferme, et l'écran de jeu aussi. Pendant le final, il a le temps de finir
+## son tour ; aux résultats et au titre, il est fermé d'office (sans perte, voir Interaction).
+func _fermer_pour_etat(e: int) -> void:
+	if interaction:
+		interaction.actif = e == Partie.Etat.JEU
+	if e == Partie.Etat.JEU:
+		return
+	_sur_proposition("")
+	fermer_carte()
+	if not Interaction.ouvert():
+		return
+	if e != Partie.Etat.FINAL:
+		Interaction.fermer(true)
+	elif not Interaction.fermer():
+		_fermeture_attendue = true
+		annoncer("La place s'éveille ! Ton tour se termine…", ThemeLife.OR_CLAIR)
+
+
+## Ce qui se voit en ce moment : un seul endroit en décide.
+func _montrer_ou_cacher() -> void:
+	var ecran := Interaction.ouvert()
+	var libre := not ecran and not _carte_ouverte
+	_jeu.visible = libre and _etat in [Partie.Etat.JEU, Partie.Etat.FINAL]
+	controles.visible = libre and _etat == Partie.Etat.JEU
+	_banniere.visible = libre
+	_couche_chiffres.visible = libre
+	# Les écrans du casino montrent déjà le solde, et leur titre est à la place du compteur.
+	_pieces.visible = not interaction.ecran is EcranCasino if ecran else (libre and _etat == Partie.Etat.JEU)
+	_placer_pieces()
+
+
+## Vrai quand on joue vraiment : ni menu, ni carte, ni écran de jeu, ni photo en cours.
+func _libre() -> bool:
+	return _etat == Partie.Etat.JEU and not _pause.visible and not _carte_ouverte and not Interaction.ouvert() \
+			and not _en_photo and joueur != null and joueur.controle_actif
+
+
 func _montrer_jeu(animer: bool) -> void:
-	_jeu.visible = true
-	controles.visible = true
+	_montrer_ou_cacher()
 	_score.text = ThemeLife.nombre(_score_cible)
-	for c in [_cadre_score, _jauge, _aide, _elan_pc] + _boutons_haut:
+	for c in [_cadre_score, _jauge, _aide, _elan_pc, _repere] + _boutons_haut:
 		(c as Control).modulate.a = 1.0
 		(c as Control).scale = Vector2.ONE
 	for b in _boutons_haut:
-		if b.icone != "menu":
+		if not b.icone in GRANDS_BOUTONS:
 			b.modulate.a = 0.85
 	if not animer:
 		return
 	await get_tree().process_frame
 	if partie and partie.etat != Partie.Etat.JEU:
 		return     # le final ou les résultats sont arrivés entre-temps : ne pas réafficher le HUD
+	_disposer()     # (une apparition interrompue ne laisse rien de travers)
 	ThemeLife.apparaitre(_cadre_score, 0.1, Vector2(-80, 0))
+	ThemeLife.apparaitre(_pieces, 0.2, Vector2(0, -60))
 	ThemeLife.apparaitre(_jauge, 0.25, Vector2(0, -90), 0.3, 0.8)
 	var delai := 0.35
 	for b in _boutons_haut:
@@ -361,9 +507,8 @@ func _montrer_jeu(animer: bool) -> void:
 
 
 func _cacher_jeu() -> void:
-	_jeu.visible = false
 	controles.relacher_tout()
-	controles.visible = false
+	_montrer_ou_cacher()
 
 
 # ---------------------------------------------------------------- événements de la partie
@@ -450,6 +595,13 @@ func _chiffre_volant(texte: String, ou: Vector2, couleur: Color, taille: int, mo
 
 
 func _sur_palier(n: int) -> void:
+	if n >= 5:
+		fermer_carte()      # le final commence : on le regarde
+	if Interaction.ouvert() or _carte_ouverte:
+		# À plusieurs, la place peut s'éveiller pendant qu'on est au casino : on le dit sans gêner.
+		if n < 5:
+			annoncer(Banniere.TEXTES.get(n, ""), ThemeLife.OR_CLAIR)
+		return
 	_banniere.montrer(n)
 	_jauge.eclater()
 	_flash.color = Color(1.0, 0.88, 0.6, 0.3)
@@ -458,19 +610,82 @@ func _sur_palier(n: int) -> void:
 
 func _sur_resultats(stats: Dictionary) -> void:
 	_cacher_jeu()
+	if gains:
+		stats = stats.duplicate()
+		stats["pieces"] = gains.fin_de_partie(stats)
 	_resultats.ouvrir(stats)
+
+
+# ---------------------------------------------------------------- interaction et carte
+
+func _sur_proposition(texte: String) -> void:
+	_proposition = texte
+	_bulle.montrer(texte, _centre_bulle())
+	_zones_boutons()
+
+
+## Le bouton d'action tactile : « Jouer » près d'une table, « Monter » ou « Descendre » avec un cheval.
+func _actualiser_action() -> void:
+	var texte := ""
+	if joueur and _etat == Partie.Etat.JEU:
+		if not joueur.cheval.is_empty():
+			texte = "Descendre"
+		elif _proposition != "":
+			texte = Hud.verbe(_proposition)
+		elif joueur.controle_actif and joueur.cheval_proche():
+			texte = "Monter"
+	controles.texte_action = texte
+
+
+## « Jouer à la roulette » → « Jouer » (le bouton est petit, la bulle donne le texte entier).
+static func verbe(texte: String) -> String:
+	var mots := texte.split(" ", false)
+	if mots.is_empty():
+		return ""
+	return mots[0] if mots[0].length() > 3 or mots.size() == 1 else mots[0] + " " + mots[1]
+
+
+func ouvrir_carte() -> void:
+	if not _libre():
+		return
+	_carte_ouverte = true
+	controles.relacher_tout()
+	joueur.controle_actif = false
+	carte.ouvrir()
+	_montrer_ou_cacher()
+
+
+func fermer_carte() -> void:
+	if not _carte_ouverte:
+		return
+	_carte_ouverte = false
+	carte.fermer()
+	if joueur:
+		joueur.controle_actif = true
+	_montrer_ou_cacher()
 
 
 # ---------------------------------------------------------------- pause, photo, amis
 
 func _input(e: InputEvent) -> void:
-	if e.is_action_pressed("pause") and not e.is_echo():
-		if _pause.visible:
-			_pause.retour()
-		elif _etat == Partie.Etat.JEU:
-			_ouvrir_pause()
+	if e.is_echo():
+		return
+	if e.is_action_pressed("pause"):
+		_echap()
 		get_viewport().set_input_as_handled()
-	elif e is InputEventKey and e.pressed and not e.echo and _etat == Partie.Etat.JEU and not _pause.visible:
+	elif _etat != Partie.Etat.JEU or _pause.visible:
+		return
+	elif e.is_action_pressed("carte"):
+		if _carte_ouverte:
+			fermer_carte()
+		else:
+			ouvrir_carte()
+		get_viewport().set_input_as_handled()
+	elif not _libre():
+		return
+	elif e.is_action_pressed("interagir") and Interaction.agir():
+		get_viewport().set_input_as_handled()
+	elif e is InputEventKey and e.pressed:
 		match (e as InputEventKey).physical_keycode:
 			KEY_P:
 				prendre_photo()
@@ -478,9 +693,25 @@ func _input(e: InputEvent) -> void:
 				_ouvrir_amis()
 
 
+## Échap ferme ce qui est ouvert, du dessus vers le dessous ; sinon il ouvre la pause.
+func _echap() -> void:
+	if _pause.visible:
+		_pause.retour()
+	elif Interaction.ouvert():
+		if not Interaction.fermer():
+			annoncer("Un instant : le tour en cours se termine")
+	elif interaction and Engine.get_process_frames() - interaction.image_fermeture <= 1:
+		pass      # ce même appui vient de fermer l'écran de jeu
+	elif _carte_ouverte:
+		fermer_carte()
+	elif _etat == Partie.Etat.JEU:
+		_ouvrir_pause()
+
+
 func _ouvrir_pause() -> void:
-	if _pause.visible or _etat != Partie.Etat.JEU:
+	if _pause.visible or _etat != Partie.Etat.JEU or Interaction.ouvert() or _en_photo:
 		return
+	fermer_carte()
 	controles.relacher_tout()
 	get_tree().paused = true
 	_pause.ouvrir()
@@ -488,7 +719,7 @@ func _ouvrir_pause() -> void:
 
 func _ouvrir_amis() -> void:
 	_ouvrir_pause()
-	if reseau:
+	if reseau and get_tree().paused:
 		_pause.ouvrir_reseau()
 
 
@@ -499,6 +730,9 @@ func _fermer_pause() -> void:
 
 ## Photo souvenir : l'interface se cache, l'image est enregistrée, petit flash blanc.
 func prendre_photo() -> void:
+	if not _libre():
+		return
+	_en_photo = true
 	_racine.visible = false
 	controles.visible = false
 	await RenderingServer.frame_post_draw
@@ -514,22 +748,52 @@ func prendre_photo() -> void:
 		DirAccess.make_dir_recursive_absolute(dossier)
 		image.save_png(dossier.path_join(nom))
 		texte = "Photo enregistrée"
+	_en_photo = false
 	_racine.visible = true
-	controles.visible = _etat == Partie.Etat.JEU
+	_montrer_ou_cacher()
 	_flash.color = Color(1, 1, 1, 0.85)
 	create_tween().tween_property(_flash, "color:a", 0.0, 0.5)
 	annoncer(texte)
 
 
-## Petit message en bas de l'écran.
+## Petit message en bas de l'écran. Un nouveau message remplace le précédent.
 func annoncer(texte: String, couleur := ThemeLife.BLANC) -> void:
 	_message.text = texte
 	_message.add_theme_color_override("font_color", couleur)
-	_message.pivot_offset = _message.size / 2.0
-	ThemeLife.apparaitre(_message, 0.0, Vector2(0, 20), 0.7, 0.4)
+	if _tween_message:
+		_tween_message.kill()
+	_placer_texte(_message, 0.57)
+	_tween_message = _montrer_texte(_message, 2.4)
+
+
+## Le nom du lieu où l'on entre, en grand ; `pieces` > 0 la première fois.
+func annoncer_lieu(nom: String, pieces := 0) -> void:
+	_nom_lieu.text = nom
+	_detail_lieu.text = "Lieu découvert  ·  + %d pièces" % pieces if pieces > 0 else ""
+	if _tween_lieu:
+		_tween_lieu.kill()
+	_placer_texte(_nom_lieu, 0.19)
+	_placer_texte(_detail_lieu, 0.19, 54.0)
+	_tween_lieu = _montrer_texte(_nom_lieu, 2.6)
+	if pieces > 0:
+		ThemeLife.jouer_son("record")
+		_tween_lieu.parallel().tween_property(_detail_lieu, "modulate:a", 0.0, 0.5)
+		_detail_lieu.modulate.a = 1.0
+	else:
+		_detail_lieu.modulate.a = 0.0
+		ThemeLife.jouer_son("ui_apparition")
+
+
+func _montrer_texte(l: Label, duree: float) -> Tween:
+	l.pivot_offset = l.size / 2.0
+	l.modulate.a = 0.0
+	l.scale = Vector2.ONE * 0.75
 	var t := create_tween()
-	t.tween_interval(2.4)
-	t.tween_property(_message, "modulate:a", 0.0, 0.5)
+	t.tween_property(l, "modulate:a", 1.0, 0.2)
+	t.parallel().tween_property(l, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_interval(duree)
+	t.tween_property(l, "modulate:a", 0.0, 0.5)
+	return t
 
 
 # ---------------------------------------------------------------- chaque image
@@ -557,6 +821,9 @@ func _process(delta: float) -> void:
 		_score_affiche = move_toward(_score_affiche, _score_cible, maxf(30.0, absf(_score_cible - _score_affiche) * 6.0) * delta)
 		_score.text = ThemeLife.nombre(roundi(_score_affiche))
 	_suivre_elan(delta)
+	_actualiser_action()
+	if _fermeture_attendue:
+		Interaction.fermer()
 
 
 ## Recharge de l'élan : lue sur le joueur (`elan_pret`, 0..1) s'il l'expose, sinon estimée.

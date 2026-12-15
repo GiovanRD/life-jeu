@@ -1,7 +1,7 @@
 class_name MenuPause
 extends Control
 ## Le menu pause : reprendre, qualité graphique (gardée dans `user://reglages.cfg`), jouer à plusieurs
-## (héberger ou rejoindre avec `Reseau`), retour au titre. Le jeu est en pause tant qu'il est ouvert.
+## (héberger ou rejoindre avec `Reseau`), liste des commandes, retour au titre. Le jeu est en pause tant qu'il est ouvert.
 
 signal reprendre
 signal retour_titre
@@ -13,13 +13,40 @@ const NIVEAUX := [Ambiance.AUTO, 0, 1, 2, 3]
 ## Nouvelle clé : les niveaux ont changé de sens le 14/12/2026, les anciens choix repartent donc sur Auto.
 const CLE_QUALITE := "qualite_v2"
 
+const COMMANDES_PC := [
+	["Z Q S D ou flèches", "marcher"],
+	["Maj", "courir"],
+	["Espace", "sauter, sauter encore en l'air, maintenir pour planer"],
+	["Ctrl ou clic droit", "élan (attrape aussi au passage)"],
+	["E ou clic gauche", "attraper un papillon"],
+	["E", "jouer, utiliser ce qui est à portée"],
+	["Glisser, molette, V", "tourner la caméra, zoomer, changer de vue"],
+	["M", "carte, pour poser un repère"],
+	["P", "photo souvenir"],
+	["J", "jouer à plusieurs"],
+	["Échap", "fermer, ou menu pause"],
+]
+const COMMANDES_TACTILES := [
+	["À gauche", "joystick : marcher, pousser à fond pour courir"],
+	["Glisser à droite", "tourner la caméra"],
+	["Écarter deux doigts", "zoomer"],
+	["Attraper", "attraper un papillon devant soi"],
+	["Saut", "sauter, sauter encore en l'air, maintenir pour planer"],
+	["Élan", "filer tout droit (attrape aussi au passage)"],
+	["Bouton au losange", "jouer, utiliser ce qui est à portée"],
+	["En haut", "menu, carte, photo, jouer à plusieurs"],
+]
+
 var ambiance: Ambiance
 var reseau: Reseau
+## Commandes affichées : au doigt ou au clavier (posé par le Hud).
+var tactile := false
 
 var _fond: ColorRect
 var _cadre: PanelContainer
 var _page_menu: VBoxContainer
 var _page_reseau: VBoxContainer
+var _page_commandes: VBoxContainer
 var _boutons_qualite: Array[Button] = []
 var _champ_pseudo: LineEdit
 var _champ_adresse: LineEdit
@@ -59,6 +86,9 @@ func _ready() -> void:
 		_page_reseau = _construire_reseau()
 		_page_reseau.visible = false
 		pages.add_child(_page_reseau)
+	_page_commandes = _construire_commandes()
+	_page_commandes.visible = false
+	pages.add_child(_page_commandes)
 	visible = false
 
 
@@ -84,8 +114,14 @@ func _construire_menu() -> VBoxContainer:
 		_boutons_qualite.append(q)
 		ligne.add_child(q)
 	c.add_child(ligne)
+	var ligne_pages := HBoxContainer.new()
+	ligne_pages.add_theme_constant_override("separation", 10)
+	c.add_child(ligne_pages)
 	if reseau:
-		c.add_child(ThemeLife.bouton("Jouer à plusieurs", ouvrir_reseau))
+		ligne_pages.add_child(ThemeLife.bouton("Jouer à plusieurs", ouvrir_reseau))
+	ligne_pages.add_child(ThemeLife.bouton("Commandes", ouvrir_commandes))
+	for b_page: Button in ligne_pages.get_children():
+		b_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c.add_child(ThemeLife.bouton("Retour au titre", func() -> void: retour_titre.emit()))
 	if not OS.has_feature("mobile") and not OS.has_feature("web"):
 		c.add_child(ThemeLife.bouton("Quitter le jeu", func() -> void: get_tree().quit()))
@@ -104,6 +140,7 @@ func ouvrir() -> void:
 	_page_menu.visible = true
 	if _page_reseau:
 		_page_reseau.visible = false
+	_page_commandes.visible = false
 	_actualiser_qualite()
 	_fond.modulate.a = 0.0
 	create_tween().tween_property(_fond, "modulate:a", 1.0, 0.25)
@@ -130,12 +167,51 @@ func fermer() -> void:
 		modulate.a = 1.0)
 
 
-## Échap : revient au menu depuis « Jouer à plusieurs », sinon reprend la partie.
+## Échap : revient au menu depuis « Jouer à plusieurs » ou « Commandes », sinon reprend la partie.
 func retour() -> void:
 	if _page_reseau and _page_reseau.visible:
 		_fermer_reseau()
+	elif _page_commandes.visible:
+		_fermer_commandes()
 	else:
 		reprendre.emit()
+
+
+# ---------------------------------------------------------------- commandes
+
+## La liste des commandes : celles du doigt sur téléphone, celles du clavier et de la souris sur PC.
+func _construire_commandes() -> VBoxContainer:
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", 12)
+	c.custom_minimum_size = Vector2(620, 0)
+	c.add_child(_titre("Commandes"))
+	var grille := GridContainer.new()
+	grille.columns = 2
+	grille.add_theme_constant_override("h_separation", 24)
+	grille.add_theme_constant_override("v_separation", 3)
+	c.add_child(grille)
+	for ligne: Array in COMMANDES_TACTILES if tactile else COMMANDES_PC:
+		var touche := ThemeLife.texte(ligne[0], ThemeLife.TAILLE_PETIT, ThemeLife.OR_CLAIR)
+		touche.add_theme_font_override("font", ThemeLife.police_grasse())
+		grille.add_child(touche)
+		grille.add_child(ThemeLife.texte(ligne[1], ThemeLife.TAILLE_PETIT))
+	var note := ThemeLife.texte("Les pièces papillon se gagnent en jouant. C'est une monnaie de jeu, sans valeur réelle.", 15, Color(ThemeLife.BLANC, 0.75))
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c.add_child(note)
+	c.add_child(ThemeLife.bouton("Retour", _fermer_commandes))
+	return c
+
+
+func ouvrir_commandes() -> void:
+	_page_menu.visible = false
+	_page_commandes.visible = true
+	_animer_cadre()
+
+
+func _fermer_commandes() -> void:
+	_page_commandes.visible = false
+	_page_menu.visible = true
+	_animer_cadre()
 
 
 # ---------------------------------------------------------------- qualité

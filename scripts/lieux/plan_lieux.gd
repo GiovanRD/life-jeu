@@ -8,6 +8,7 @@ class_name PlanLieux
 ##   EST       Grande Roue         (146, 64)
 ##   SUD-EST   Sentier des Gardiens (58,150)  : la forêt, qui mène à…
 ##   SUD       Bibliothèque des Souvenirs (-42,158), puis retour par la Porte de l'Ouest
+##   NORD      Casino LIFE (20,-157), derrière la cathédrale-papillon, ouvert sur la Promenade du Nord
 
 const LIEUX := {
 	"jardin": {"nom": "Jardin des Glycines", "centre": Vector2(138, -104), "rayon": 36.0, "plat": 36.0},
@@ -15,6 +16,7 @@ const LIEUX := {
 	"roue": {"nom": "Grande Roue", "centre": Vector2(146, 64), "rayon": 36.0, "plat": 36.0},
 	"gardiens": {"nom": "Sentier des Gardiens", "centre": Vector2(58, 150), "rayon": 46.0, "plat": 30.0},
 	"bibliotheque": {"nom": "Bibliothèque des Souvenirs", "centre": Vector2(-42, 154), "rayon": 32.0, "plat": 28.0},
+	"casino": {"nom": "Casino LIFE", "centre": Vector2(20, -157), "rayon": 29.0, "plat": 30.0},
 }
 
 ## Niveau de l'eau (lac, ruisseau, étang, mare) : la berge est à 0, le fond à EAU_FOND (on a pied partout).

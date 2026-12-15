@@ -1,7 +1,8 @@
 extends SceneTree
 ## Test sans fenêtre des nouveautés : le chat suit le joueur, les poses bougent bien les os,
 ## la carte et le mode photo s'ouvrent et se ferment.
-## godot --headless --path projet --script res://outils/tester_interface.gd
+## godot --headless --path projet --script res://outils/tester_interface.gd -- --sans-intro
+## (Sans « --sans-intro », l'intro bloque le joueur et les poses ne se terminent jamais.)
 
 var _monde: Node
 var _etape := 0
@@ -9,6 +10,9 @@ var _attente := 0
 
 
 func _initialize() -> void:
+	create_timer(150.0).timeout.connect(func() -> void:
+		printerr("Essai trop long : arrêt à l'étape ", _etape)
+		quit(1))
 	_monde = load("res://scenes/monde_test.tscn").instantiate()
 	root.add_child(_monde)
 

@@ -51,8 +51,8 @@ var mode := "jeu":
 	set(valeur):
 		mode = valeur
 		_placer_boutons()
-## Texte du bouton d'action qui apparaît selon la situation (« Monter » près d'un cheval,
-## « Descendre » en selle) ; "" = pas de bouton.
+## Texte du bouton d'action qui apparaît selon la situation (« Jouer » près d'une table du casino,
+## « Monter » près d'un cheval, « Descendre » en selle) ; "" = pas de bouton.
 var texte_action := "":
 	set(valeur):
 		if valeur != texte_action:
@@ -102,9 +102,11 @@ func _placer_boutons() -> void:
 			"elan": {"centre": attraper + Vector2.from_angle(deg_to_rad(254)) * 136.0, "rayon": 44.0, "texte": "Élan"},
 		}
 		if texte_action != "":
-			_boutons["action"] = {"centre": attraper + Vector2(-250, -10), "rayon": 44.0, "texte": texte_action}
-	_centre_joystick = _centre_joystick_repos()
-	_position_manette = _centre_joystick
+			_boutons["action"] = {"centre": attraper + Vector2(-250, -10), "rayon": 50.0, "texte": texte_action}
+	# Un bouton qui apparaît pendant qu'on marche ne déplace pas le joystick sous le doigt.
+	if _doigt_joystick == -1:
+		_centre_joystick = _centre_joystick_repos()
+		_position_manette = _centre_joystick
 	queue_redraw()
 
 
@@ -243,7 +245,7 @@ func _appuyer(nom: String) -> void:
 		return
 	match nom:
 		"action":
-			if joueur:
+			if not Interaction.agir() and joueur:
 				joueur.basculer_monture()
 		"monter", "descendre":
 			if pilote:
@@ -299,7 +301,7 @@ func _draw() -> void:
 		var e: float = _enfoncement.get(nom, 0.0)
 		var r: float = bouton.rayon * (1.0 - 0.1 * e)
 		var c: Vector2 = bouton.centre
-		var principal := nom == "attraper" or nom == "declencher"
+		var principal := nom in ["attraper", "declencher", "action"]
 		for i in 4:
 			draw_circle(c + Vector2(0, 5), r + 8 - i * 3, Color(0, 0, 0, 0.07))
 		var fond := VIOLET_FOND.lerp(Color(0.45, 0.22, 0.6, 0.85), e)
@@ -314,7 +316,7 @@ func _draw() -> void:
 		if nom == "elan":
 			_dessiner_recharge(c, r)
 		_dessiner_icone(nom, c + Vector2(0, -r * 0.18), r)
-		var taille_texte := 19 if principal else 15
+		var taille_texte := 19 if principal and nom != "action" else 15
 		var largeur := police.get_string_size(bouton.texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte).x
 		var pos := c + Vector2(-largeur / 2.0, r * 0.52)
 		draw_string_outline(police, pos, bouton.texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille_texte, 5, Color(0.08, 0.02, 0.12, 0.9))
@@ -336,6 +338,12 @@ func _dessiner_icone(nom: String, c: Vector2, r: float) -> void:
 		"attraper":
 			var b := 0.7 + 0.3 * absf(sin(_temps * 4.0))
 			ThemeLife.dessiner_papillon(self, c - Vector2(0, 4), r * 0.42, OR, b, Color(0.3, 0.12, 0.05))
+		"action":
+			# Un losange qui respire : « il y a quelque chose à faire ici ».
+			var l := r * (0.3 + 0.04 * sin(_temps * 4.0))
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -l * 1.25), c + Vector2(l, 0), c + Vector2(0, l * 1.25),
+					c + Vector2(-l, 0)]), o)
+			draw_circle(c, l * 0.32, Color(0.3, 0.12, 0.4))
 		"elan":
 			for k in 2:
 				var x := c.x - 10 + k * 12

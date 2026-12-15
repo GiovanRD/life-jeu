@@ -17,6 +17,7 @@ var _jouer: Button
 var _index := 0
 var _age := 0.0
 var _ferme := true
+var _studio: Sky                        # ce que reflètent les tenues
 
 
 func _ready() -> void:
@@ -97,7 +98,18 @@ func _creer_carte(i: int) -> Button:
 	return b
 
 
-## Petite scène 3D indépendante de la carte : le personnage, deux lumières et sa caméra.
+## Un seul studio pour toutes les cartes : ses reflets ne sont calculés qu'une fois, à l'ouverture.
+func _ciel_studio() -> Sky:
+	if _studio == null:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/personnages/studio.gdshader")
+		_studio = Sky.new()
+		_studio.sky_material = m
+		_studio.radiance_size = Sky.RADIANCE_SIZE_128
+	return _studio
+
+
+## Petite scène 3D indépendante de la carte : le personnage, trois lumières et sa caméra.
 func _peupler(carte: Dictionary) -> void:
 	var sv := SubViewport.new()
 	sv.own_world_3d = true
@@ -111,9 +123,14 @@ func _peupler(carte: Dictionary) -> void:
 	e.ambient_light_color = Color("cdb7e6")
 	e.ambient_light_energy = 0.75
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# Le studio n'est pas affiché : il sert de reflet à l'or et au satin des tenues.
+	e.sky = _ciel_studio()
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	monde.environment = e
 	sv.add_child(monde)
-	for l in [[Vector3(-32, 150, 0), Color("ffe2b0"), 1.7], [Vector3(-15, -60, 0), Color("b78cff"), 0.8]]:
+	# Lumière principale, contre-jour violet et contre-jour doré qui accroche les broderies.
+	for l in [[Vector3(-32, 150, 0), Color("ffe2b0"), 1.7], [Vector3(-15, -60, 0), Color("b78cff"), 0.8],
+			[Vector3(-17, 52, 0), Color("ffc773"), 0.6]]:
 		var lumiere := DirectionalLight3D.new()
 		lumiere.rotation_degrees = l[0]
 		lumiere.light_color = l[1]
@@ -219,9 +236,10 @@ func _process(delta: float) -> void:
 		if m:
 			# Le personnage choisi tourne doucement sur lui-même, pour montrer aussi sa cape ou sa robe.
 			if i == _index:
-				m.rotation.y += delta * 0.7
+				m.rotation.y += delta * 0.55
 			else:
-				m.rotation.y = lerp_angle(m.rotation.y, 0.0, 1.0 - exp(-6.0 * delta))
+				# Les autres se balancent à peine : leurs broderies et leurs paillettes accrochent la lumière.
+				m.rotation.y = lerp_angle(m.rotation.y, 0.16 * sin(_age * 0.7 + i * 1.4), 1.0 - exp(-4.0 * delta))
 
 
 func _input(e: InputEvent) -> void:

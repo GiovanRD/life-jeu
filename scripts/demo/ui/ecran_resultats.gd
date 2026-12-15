@@ -1,7 +1,7 @@
 class_name EcranResultats
 extends Control
 ## L'écran de résultats : un cadre qui s'assemble élément par élément (titre, score, meilleur combo,
-## temps, papillons par type), des chiffres qui comptent jusqu'à leur valeur, « Nouveau record ! »
+## temps, pièces gagnées, papillons par type), des chiffres qui comptent jusqu'à leur valeur, « Nouveau record ! »
 ## s'il y a lieu, puis les boutons « Rejouer » et « Quitter ».
 
 signal rejouer
@@ -58,7 +58,7 @@ func ouvrir(stats: Dictionary) -> void:
 	_cadre.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_cadre.custom_minimum_size = Vector2(600, 0)
 	_cadre.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cadre.draw.connect(_dessiner_coins)
+	_cadre.draw.connect(_dessiner_coins.bind(_cadre))      # (l'ancien cadre peut encore se dessiner une fois)
 	add_child(_cadre)
 
 	_colonne = VBoxContainer.new()
@@ -85,6 +85,15 @@ func ouvrir(stats: Dictionary) -> void:
 	var l_combo := _ligne("Meilleur combo", ThemeLife.TAILLE_MOYEN, ThemeLife.BLANC, str(int(stats.get("record_combo", meilleur))))
 	var l_temps := _ligne("Temps", ThemeLife.TAILLE_MOYEN, ThemeLife.BLANC,
 			_duree(roundi(record_temps)) if record_temps > 0.0 else "")
+
+	# Pièces gagnées pendant la partie (voir Gains.fin_de_partie), avec d'où elles viennent.
+	var pieces: Dictionary = stats.get("pieces", {})
+	var l_pieces: Label
+	if not pieces.is_empty():
+		var origines := PackedStringArray(["captures %d" % pieces["captures"], "éveil %d" % pieces["eveil"], "combo %d" % pieces["combo"]])
+		if int(pieces["record"]) > 0:
+			origines.append("record %d" % pieces["record"])
+		l_pieces = _ligne("Pièces papillon", ThemeLife.TAILLE_MOYEN, CompteurPieces.CUIVRE_CLAIR, "  ·  ".join(origines), "")
 
 	var papillons := HBoxContainer.new()
 	papillons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -156,6 +165,8 @@ func ouvrir(stats: Dictionary) -> void:
 	_compter(l_score, score, 0.6, 1.6, func(v: int) -> String: return ThemeLife.nombre(v))
 	_compter(l_combo, meilleur, 0.8, 1.0, func(v: int) -> String: return str(v))
 	_compter(l_temps, roundi(temps), 1.0, 1.0, func(v: int) -> String: return _duree(v))
+	if l_pieces:
+		_compter(l_pieces, int(pieces["total"]), 1.15, 1.2, func(v: int) -> String: return "+ " + ThemeLife.nombre(v))
 	for type in compteurs:
 		_compter(compteurs[type], int(par_type.get(type, 0)), 1.3, 0.9, func(v: int) -> String: return str(v))
 	if record:
@@ -209,7 +220,7 @@ func _ajouter(c: Control) -> void:
 
 
 ## Une ligne « nom ........ valeur », avec le record en petit sous le nom ; renvoie le texte de la valeur.
-func _ligne(nom: String, taille: int, couleur: Color, record := "") -> Label:
+func _ligne(nom: String, taille: int, couleur: Color, record := "", prefixe := "Record : ") -> Label:
 	var ligne := HBoxContainer.new()
 	var gauche := VBoxContainer.new()
 	gauche.add_theme_constant_override("separation", -4)
@@ -217,7 +228,7 @@ func _ligne(nom: String, taille: int, couleur: Color, record := "") -> Label:
 	gauche.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	gauche.add_child(ThemeLife.texte(nom, ThemeLife.TAILLE_NORMAL, Color(ThemeLife.BLANC, 0.85)))
 	if record != "":
-		gauche.add_child(ThemeLife.texte("Record : " + record, 15, Color(ThemeLife.OR, 0.85)))
+		gauche.add_child(ThemeLife.texte(prefixe + record, 15, Color(ThemeLife.OR, 0.85)))
 	ligne.add_child(gauche)
 	var valeur := ThemeLife.texte("0", taille, couleur)
 	valeur.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -246,13 +257,12 @@ func _process(delta: float) -> void:
 
 
 ## Papillons dorés aux quatre coins du cadre.
-func _dessiner_coins() -> void:
-	var s := _cadre.size
+func _dessiner_coins(cadre: Control) -> void:
 	var b := 0.7 + 0.3 * absf(sin(_ornement_temps * 4.0))
-	for p in [Vector2(0, 0), Vector2(s.x, 0)]:
-		_cadre.draw_circle(p + Vector2(0, 0), 20.0, ThemeLife.VIOLET_NUIT)
-		_cadre.draw_arc(p, 20.0, 0, TAU, 32, ThemeLife.OR, 2.5, true)
-		ThemeLife.dessiner_papillon(_cadre, p, 14.0, ThemeLife.OR, b)
+	for p: Vector2 in [Vector2.ZERO, Vector2(cadre.size.x, 0)]:
+		cadre.draw_circle(p, 20.0, ThemeLife.VIOLET_NUIT)
+		cadre.draw_arc(p, 20.0, 0, TAU, 32, ThemeLife.OR, 2.5, true)
+		ThemeLife.dessiner_papillon(cadre, p, 14.0, ThemeLife.OR, b)
 
 
 ## Trait doré décoratif sous le titre.

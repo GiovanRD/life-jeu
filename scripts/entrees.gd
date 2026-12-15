@@ -8,7 +8,8 @@ class_name Entrees
 ##
 ## Actions de la démo : `attraper` (E, manette X/Carré ; le clic gauche court est géré par
 ## ControlesTactiles pour qu'un glisser tourne la caméra sans attraper), `elan` (Ctrl, clic droit,
-## manette B/Rond ou gâchette haute droite), `pause` (Échap, manette Start).
+## manette B/Rond ou gâchette haute droite), `interagir` (E, manette Y/Triangle), `carte` (M, manette
+## Select), `pause` (Échap, manette Start).
 
 const TOUCHES := {
 	"avancer": [KEY_W, KEY_UP],
@@ -18,9 +19,10 @@ const TOUCHES := {
 	"sauter": [KEY_SPACE],
 	"courir": [KEY_SHIFT],
 	"changer_vue": [KEY_V],
-	"interagir": [KEY_E],     # monter à cheval, en descendre (ancien monde)
-	"attraper": [KEY_E],
+	"interagir": [KEY_E],     # se servir de ce qui est à portée (voir Interaction), monter à cheval
+	"attraper": [KEY_E],      # même touche : l'interaction passe d'abord (voir Hud)
 	"elan": [KEY_CTRL],
+	"carte": [KEY_M],
 	"pause": [KEY_ESCAPE],
 }
 
@@ -31,6 +33,8 @@ const SOURIS := {
 const BOUTONS_MANETTE := {
 	"sauter": [JOY_BUTTON_A],
 	"attraper": [JOY_BUTTON_X],
+	"interagir": [JOY_BUTTON_Y],
+	"carte": [JOY_BUTTON_BACK],
 	"elan": [JOY_BUTTON_B, JOY_BUTTON_RIGHT_SHOULDER],
 	"courir": [JOY_BUTTON_LEFT_STICK],
 	"pause": [JOY_BUTTON_START],

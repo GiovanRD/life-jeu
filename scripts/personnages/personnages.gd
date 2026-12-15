@@ -35,7 +35,8 @@ static func valider(id: String) -> String:
 	return id if disponible(id) else DEFAUT
 
 
-## Le personnage prêt à jouer : regarde vers -Z comme le joueur, clips complets et en boucle, tissu installé.
+## Le personnage prêt à jouer : regarde vers -Z comme le joueur, clips complets et en boucle, tissu installé,
+## tenue qui brille.
 static func creer(id: String) -> Node3D:
 	var p: Node3D = (load(fiche(valider(id))["fichier"]) as PackedScene).instantiate()
 	p.rotation.y = PI                  # les modèles Mixamo regardent vers +Z, le joueur avance vers -Z
@@ -47,6 +48,7 @@ static func creer(id: String) -> Node3D:
 	for nom in ["Walking", "Running"]:
 		anim.get_animation(nom).loop_mode = Animation.LOOP_LINEAR
 	Tissu.installer(squelette(p))
+	Tenue.installer(p, valider(id))
 	return p
 
 
