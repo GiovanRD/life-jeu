@@ -267,14 +267,49 @@ func _grand_hall() -> void:
 		var t := m.get_aabb().size * s
 		_boite_solide(Vector3(t.x * 0.9, t.y * 0.7, t.z * 0.8), Transform3D(Basis(), GRAND_HALL + Vector3(0, t.y * 0.35, 0)))
 	else:
-		_bloc(Vector3(34, 14, 18), GRAND_HALL + Vector3(0, 7, 0), "crepi")
-		_prisme(Vector3(35, 6, 19), GRAND_HALL + Vector3(0, 17, 0), "toit")
+		_hall_procedural()
+		_boite_solide(Vector3(32, 14, 17), Transform3D(Basis(), GRAND_HALL + Vector3(0, 7, 0)))
 	# Parvis pavé entre le boulevard et le hall, avec deux cerisiers et deux lanternes allumées.
 	_objet(_boite_unite, "paves", _t(Vector3(0, -0.1, 73), Vector3(30, 0.3, 6)))
 	for s: float in [-1.0, 1.0]:
 		_cerisier(Vector3(s * 14, 0, 72.5), 1.0)
 		_lanterne(Vector3(s * 6, 0, 72))
 		_lumiere(Vector3(s * 6, 3.95, 72), Color("ffbf6a"), 1.6, 12.0)
+
+
+## Grand Hall de remplacement : façade civique néo-gothique, galerie à arcades et lanternon.
+func _hall_procedural() -> void:
+	var c := GRAND_HALL
+	_bloc(Vector3(34, 14, 18), c + Vector3(0, 7, 0), "crepi", false)
+	_prisme(Vector3(35, 6, 19), c + Vector3(0, 17, 0), "toit")
+	_bloc(Vector3(35.4, 0.45, 19.4), c + Vector3(0, 14.15, 0), "or", false)
+	# Trois travées vitrées et leur encadrement de pierre.
+	for x: float in [-10.0, 0.0, 10.0]:
+		_bloc(Vector3(5.4, 8.0, 0.28), c + Vector3(x, 6.7, 9.18), "fenetre", false)
+		_bloc(Vector3(6.0, 0.35, 0.5), c + Vector3(x, 2.45, 9.35), "marbre", false)
+		_bloc(Vector3(6.0, 0.35, 0.5), c + Vector3(x, 10.95, 9.35), "or", false)
+		for side: float in [-1.0, 1.0]:
+			_colonne(0.42, 8.8, c + Vector3(x + side * 3.0, 6.9, 9.25), "marbre")
+			_colonne(0.68, 0.24, c + Vector3(x + side * 3.0, 2.5, 9.25), "or")
+	# Portique avancé, porte centrale et fronton.
+	_bloc(Vector3(8.0, 6.4, 0.6), c + Vector3(0, 3.2, 9.55), "bois", false)
+	_bloc(Vector3(10.0, 0.42, 2.0), c + Vector3(0, 6.8, 10.0), "marbre", false)
+	_prisme(Vector3(10.5, 4.0, 2.2), c + Vector3(0, 9.0, 9.85), "pierre")
+	_tore(1.2, 1.38, c + Vector3(0, 9.1, 11.02), "or", Basis(Vector3.RIGHT, PI * 0.5))
+	# Tours latérales avec pinacles et balcons.
+	for side: float in [-1.0, 1.0]:
+		var p := c + Vector3(side * 15.0, 0, 5.2)
+		_bloc(Vector3(4.5, 18.0, 5.0), p + Vector3(0, 9.0, 0), "pierre", false)
+		for y: float in [1.0, 8.0, 15.0]:
+			_bloc(Vector3(5.0, 0.3, 5.5), p + Vector3(0, y, 0), "or", false)
+		_cone(Vector3(5.4, 6.5, 5.4), p + Vector3(0, 21.0, 0), "toit")
+		_boule(Vector3(0.65, 0.8, 0.65), p + Vector3(0, 24.7, 0), "or")
+		_lumiere(p + Vector3(0, 8.0, 3.0), Color("ffbd72"), 1.2, 12.0)
+	# Lucarne centrale, arête de toit et emblème papillon.
+	_colonne(0.22, 3.0, c + Vector3(0, 20.5, 0), "or")
+	_boule(Vector3(1.1, 1.4, 1.1), c + Vector3(0, 22.8, 0), "or_lumineux")
+	for x: float in [-7.0, 7.0]:
+		_segment(c + Vector3(x, 14.0, 9.45), c + Vector3(x * 0.65, 19.0, 0), 0.24, "or")
 
 
 func _tour_de_la_lune() -> void:
@@ -410,7 +445,7 @@ func _rangee(a: Vector2, b: Vector2, cote: Vector2, profondeur_max: float, large
 		if m:
 			_modele(MAISONS[v], base * Basis.from_scale(Vector3(s * miroir, s, s)), pied, MAISONS_LOIN[v], DISTANCE_LOIN, teinte)
 		else:
-			_bloc(Vector3(largeur, 7, profondeur), pied + Vector3(0, 3.5, 0), "crepi", false, base)
+			_maison_procedurale(pied, largeur, profondeur, 7.0, base)
 		var hauteur := boite.size.y * s
 		_boite_solide(Vector3(largeur * 0.86, hauteur * 0.8, profondeur * 0.84), Transform3D(base, pied + Vector3(0, hauteur * 0.4, 0)))
 		_occulteur(Vector3(largeur * 0.7, hauteur * 0.55, profondeur * 0.65), Transform3D(base, pied + Vector3(0, hauteur * 0.3, 0)))
@@ -425,6 +460,51 @@ func _rangee(a: Vector2, b: Vector2, cote: Vector2, profondeur_max: float, large
 			t += ecart
 		else:
 			t += _hasard.randf_range(2.2, 4.0)
+
+
+## Maison de remplacement complète lorsque les modèles GLB de la bibliothèque ne sont pas installés.
+## Façade orientée vers +Z local : volume ivoire, toit prune, baies chaudes, porte et détails dorés.
+func _maison_procedurale(pied: Vector3, largeur: float, profondeur: float, hauteur: float, base: Basis) -> void:
+	var w := maxf(largeur, 5.2)
+	var d := maxf(profondeur, 5.0)
+	var h := hauteur
+	_bloc(Vector3(w, h, d), pied + Vector3(0, h * 0.5, 0), "crepi", false, base)
+	# Soubassement et corniche qui séparent visuellement les étages.
+	_bloc(Vector3(w + 0.32, 0.42, d + 0.28), pied + Vector3(0, 0.25, 0), "pierre", false, base)
+	_bloc(Vector3(w + 0.38, 0.24, d + 0.34), pied + Vector3(0, h - 0.18, 0), "marbre", false, base)
+	_bloc(Vector3(w + 0.55, 0.18, d + 0.48), pied + Vector3(0, h + 0.12, 0), "or", false, base)
+	# Toiture à deux pans, avec faîtage et rives contrastées.
+	var pente := deg_to_rad(31.0)
+	var toit_base_g := base * Basis(Vector3.RIGHT, pente)
+	var toit_base_d := base * Basis(Vector3.RIGHT, -pente)
+	_bloc(Vector3(w + 1.0, 0.28, d * 0.62), pied + base * Vector3(0, h + 0.82, -d * 0.17), "toit", false, toit_base_g)
+	_bloc(Vector3(w + 1.0, 0.28, d * 0.62), pied + base * Vector3(0, h + 0.82, d * 0.17), "toit", false, toit_base_d)
+	_bloc(Vector3(w + 0.5, 0.36, 0.42), pied + Vector3(0, h + 1.48, 0), "bois", false, base)
+	# Encadrements verticaux et baies lumineuses sur la façade.
+	for side: float in [-1.0, 1.0]:
+		var x := side * (w * 0.31)
+		_bloc(Vector3(0.18, h - 0.7, 0.22), pied + base * Vector3(x, h * 0.5, d * 0.5 + 0.08), "marbre", false, base)
+		for floor_y: float in [h * 0.34, h * 0.73]:
+			_bloc(Vector3(w * 0.22, 1.35, 0.16), pied + base * Vector3(x, floor_y, d * 0.5 + 0.13), "fenetre", false, base)
+			_bloc(Vector3(w * 0.24, 0.12, 0.24), pied + base * Vector3(x, floor_y - 0.76, d * 0.5 + 0.18), "or", false, base)
+			_bloc(Vector3(w * 0.24, 0.12, 0.24), pied + base * Vector3(x, floor_y + 0.76, d * 0.5 + 0.18), "or", false, base)
+			_bloc(Vector3(0.10, 1.45, 0.20), pied + base * Vector3(x, floor_y, d * 0.5 + 0.19), "or", false, base)
+	# Porte centrale, auvent, marches et heurtoir papillon.
+	_bloc(Vector3(1.25, 2.45, 0.18), pied + base * Vector3(0, 1.25, d * 0.5 + 0.14), "bois", false, base)
+	_bloc(Vector3(1.65, 0.18, 0.42), pied + base * Vector3(0, 2.58, d * 0.5 + 0.20), "or", false, base)
+	_bloc(Vector3(1.7, 0.22, 0.7), pied + base * Vector3(0, 0.12, d * 0.5 + 0.44), "marbre", false, base)
+	_boule(Vector3(0.18, 0.18, 0.12), pied + base * Vector3(0.38, 1.35, d * 0.5 + 0.26), "or_lumineux")
+	# Lucarne et petit pinacle au-dessus du faîtage.
+	_bloc(Vector3(1.45, 1.05, 0.2), pied + base * Vector3(0, h + 1.02, d * 0.05), "pierre", false, base)
+	_bloc(Vector3(0.92, 0.65, 0.12), pied + base * Vector3(0, h + 1.03, d * 0.17), "fenetre", false, base)
+	_cone(Vector3(1.75, 1.3, 1.15), pied + Vector3(0, h + 1.95, 0), "toit", true, base)
+	_colonne(0.16, 1.2, pied + Vector3(0, h + 2.65, 0), "or")
+	_boule(Vector3(0.32, 0.42, 0.32), pied + Vector3(0, h + 3.25, 0), "or")
+	# Lanternes murales miniatures de part et d'autre de l'entrée.
+	for side: float in [-1.0, 1.0]:
+		var lp := pied + base * Vector3(side * (w * 0.24), 2.8, d * 0.5 + 0.34)
+		_colonne(0.12, 0.55, lp + Vector3(0, 0.24, 0), "or")
+		_boule(Vector3(0.32, 0.42, 0.32), lp + Vector3(0, 0.64, 0), "verre_lanterne")
 
 
 ## Rangée de maisons du kit modulaire : maisons mitoyennes ou séparées par une ruelle,

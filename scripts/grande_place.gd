@@ -328,6 +328,21 @@ func _fontaine_formes() -> void:
 	_vasque_eau(1.27, f + Vector3(0, 4.57, 0))
 	_rideau(1.42, 4.5, 3.12)
 	_objet(_cylindre(0.15, 0.25, 0.8, 12), "or", Transform3D(Basis(), f + Vector3(0, 4.95, 0)))
+	# Quatre colonnettes et papillons décoratifs donnent à la fontaine une silhouette de pavillon.
+	for i in 4:
+		var a := TAU * float(i) / 4.0 + PI * 0.25
+		var radial := Vector3(cos(a), 0, sin(a))
+		var pied := f + radial * 4.35
+		_colonne(0.32, 2.15, pied + Vector3(0, 1.25, 0), "marbre")
+		_colonne(0.48, 0.16, pied + Vector3(0, 0.22, 0), "or")
+		_colonne(0.55, 0.18, pied + Vector3(0, 2.28, 0), "or")
+		var pap_pos := f + radial * 1.72 + Vector3(0, 5.08, 0)
+		for side: float in [-1.0, 1.0]:
+			var aile := _objet(_sphere_unite, "vitrail_aile", _t(pap_pos + Vector3(side * 0.34, 0, 0),
+				Vector3(0.52, 0.72, 0.12), Basis(Vector3.BACK, side * 0.42)))
+			aile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_colonne(0.09, 0.85, pap_pos + Vector3(0, 0, 0.08), "or")
+		_lumiere_monument(pap_pos + Vector3(0, 0.2, 0.5), Color("ffb85b"), 0.7, 4.0)
 
 
 ## Eau du bassin : un matériau à part (PlaceEveil règle son agitation).
@@ -441,10 +456,66 @@ func _monument() -> void:
 		var aile := _quad(Vector2(22, 28), "vitrail_aile", Transform3D(Basis.from_scale(Vector3(s, 1, 1)), Vector3(s * 14.0, 0, 0)), pivot)
 		aile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 		_lumiere_monument(Vector3(s * 12, T + 20, z + 9), Color("ff9a5a"), 1.8, 24.0)
+	# La version géométrique de secours reçoit les détails architecturaux qui manquent
+	# lorsque les modèles GLB (stockés en Git LFS) ne sont pas présents localement.
+	_details_cathedrale(z, avant)
 	_lumiere_monument(Vector3(0, T + 11.5, avant + 3), Color("d58cff"), 1.0, 10.0)
 	for nom in ["vitrail_aile", "rosace", "vitrail"]:
 		if _mat(nom) is ShaderMaterial:
 			vitraux.append(_mat(nom))
+
+
+## Détails gothiques procéduraux : contreforts, pinacles, nervures et papillon de façade.
+## Ils enrichissent le monument de secours sans toucher aux volumes de collision ni aux interactions.
+func _details_cathedrale(z: float, avant: float) -> void:
+	# Contreforts latéraux à ressauts et pinacles élancés.
+	for side: float in [-1.0, 1.0]:
+		for i in 4:
+			var x := side * (10.5 + i * 4.1)
+			var zz := z + 2.0 + (i % 2) * 5.2
+			var h := 13.0 + (i % 2) * 3.0
+			_bloc(Vector3(1.7, h, 2.0), Vector3(x, T + h * 0.5, zz), "marbre")
+			_bloc(Vector3(2.2, 0.55, 2.5), Vector3(x, T + 1.0, zz), "pierre", false)
+			_bloc(Vector3(2.15, 0.42, 2.4), Vector3(x, T + h - 1.1, zz), "or", false)
+			_cone(Vector3(2.0, 5.4, 2.0), Vector3(x, T + h + 1.7, zz), "toit")
+			_boule(Vector3(0.65, 0.9, 0.65), Vector3(x, T + h + 4.6, zz), "or")
+			_segment(Vector3(x, T + 5.0, zz), Vector3(side * 7.0, T + 17.0, zz - 1.0), 0.48, "pierre")
+	# Tours d'angle, corniches et aiguilles dorées.
+	for side: float in [-1.0, 1.0]:
+		var x := side * 12.5
+		var zz := avant - 1.5
+		for y: float in [T + 1.0, T + 8.0, T + 15.0, T + 20.0]:
+			_colonne(5.65 if y < T + 19.0 else 4.9, 0.28, Vector3(x, y, zz), "or")
+			_colonne(4.9, 0.16, Vector3(x, y + 0.22, zz), "marbre")
+		_cone(Vector3(5.8, 10.0, 5.8), Vector3(x, T + 25.2, zz), "toit")
+		_boule(Vector3(0.75, 0.9, 0.75), Vector3(x, T + 30.4, zz), "or")
+		_segment(Vector3(x, T + 2.0, zz + 2.8), Vector3(x, T + 19.0, zz + 2.8), 0.22, "or")
+	# Grande rosace frontale en relief, cerclée de laiton.
+	var face := Basis(Vector3.RIGHT, PI * 0.5)
+	var centre_rosace := Vector3(0, T + 12.0, avant + 0.28)
+	_tore(3.0, 3.28, centre_rosace, "or", face)
+	_tore(2.48, 2.58, centre_rosace + Vector3(0, 0, 0.04), "marbre", face)
+	for i in 12:
+		var a := TAU * float(i) / 12.0
+		var depart := centre_rosace + Vector3(cos(a) * 0.28, sin(a) * 0.28, 0.11)
+		var fin := centre_rosace + Vector3(cos(a) * 2.78, sin(a) * 2.78, 0.11)
+		_segment(depart, fin, 0.105, "or")
+		_boule(Vector3(0.22, 0.22, 0.22), fin, "or")
+	# Papillon héraldique en volume au-dessus du portail : ailes en verre et corps en or.
+	var pap := Vector3(0, T + 7.8, avant + 0.48)
+	for side: float in [-1.0, 1.0]:
+		var wing := _objet(_sphere_unite, "vitrail_aile", _t(pap + Vector3(side * 1.12, 0.0, 0.0),
+			Vector3(1.65, 2.25, 0.22), Basis(Vector3.BACK, side * 0.36)))
+		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_segment(pap, pap + Vector3(side * 1.9, 1.25, 0.0), 0.075, "or")
+	_colonne(0.22, 2.5, pap + Vector3(0, 0.0, 0.12), "or")
+	_boule(Vector3(0.42, 0.42, 0.42), pap + Vector3(0, 1.2, 0.12), "or_lumineux")
+	# Filets lumineux verticaux le long des baies.
+	for side: float in [-1.0, 1.0]:
+		for i in 3:
+			var x := side * (4.0 + i * 3.4)
+			_segment(Vector3(x, T + 2.0, avant + 0.16), Vector3(x, T + 17.0, avant + 0.16), 0.065, "or")
+			_boule(Vector3(0.25, 0.42, 0.25), Vector3(x, T + 17.1, avant + 0.16), "or_lumineux")
 
 
 ## Fenêtre en ogive : vitrail rectangulaire + pointe, dans un encadrement de pierre.

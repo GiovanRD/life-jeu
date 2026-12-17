@@ -177,23 +177,23 @@ static func _vers_centre(angle: float) -> Basis:
 
 
 func _materiaux() -> void:
-	_m["calcaire"] = _marbre_poli(Color(1.0, 0.90, 0.73), 0.85)
-	_m["acajou"] = _pierre(Color("6b3219"), 0.42, 0.35, 0.8)
-	_m["cuir"] = _pierre(Color("6e2a16"), 0.34, 0.5, 2.2)
-	_m["cuir_violet"] = _pierre(Color("4a1c56"), 0.45, 0.5, 2.0)
+	_m["calcaire"] = _marbre_poli(Color(1.0, 0.94, 0.82), 0.68)
+	_m["acajou"] = _pierre(Color("552516"), 0.34, 0.48, 0.8)
+	_m["cuir"] = _pierre(Color("71301b"), 0.3, 0.55, 2.2)
+	_m["cuir_violet"] = _pierre(Color("35113f"), 0.38, 0.55, 2.0)
 	_m["cuir_vert"] = _pierre(Color("2f4632"), 0.45, 0.5, 2.0)
 	_m["fer_noir"] = _metal(Color("4a3524"), 0.85, 0.38)
-	_m["ruban"] = _pierre(Color("3d1038"), 0.6, 0.3, 1.5)
-	_m["tapis"] = _pierre(Color("5a2060"), 0.95, 0.5, 3.0)
+	_m["ruban"] = _pierre(Color("32102f"), 0.48, 0.42, 1.5)
+	_m["tapis"] = _pierre(Color("4b174f"), 0.88, 0.62, 3.0)
 	_m["or_texte"] = _lumineux(Color("ffd58a"), Color("ffb95a"), 0.9)
 	var interieur := (_m["paves"] as ShaderMaterial).duplicate() as ShaderMaterial
 	interieur.set_shader_parameter("incrustations", true)
 	interieur.set_shader_parameter("centre", Vector2(CENTRE.x, CENTRE.z))
-	interieur.set_shader_parameter("couleur_a", Color("e8cfae"))
-	interieur.set_shader_parameter("couleur_b", Color("c9a684"))
-	interieur.set_shader_parameter("lueur_or", 0.6)
+	interieur.set_shader_parameter("couleur_a", Color("f0ddbd"))
+	interieur.set_shader_parameter("couleur_b", Color("c49a70"))
+	interieur.set_shader_parameter("lueur_or", 0.82)
 	_m["plancher"] = interieur
-	for v: Array in [["verre", Color(0.62, 0.70, 0.86, 0.13), 0.0], ["vitre", Color(1.0, 0.78, 0.46, 0.17), 0.25]]:
+	for v: Array in [["verre", Color(0.62, 0.70, 0.86, 0.13), 0.0], ["vitre", Color(1.0, 0.72, 0.38, 0.22), 0.25]]:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = v[1]
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -202,7 +202,7 @@ func _materiaux() -> void:
 		m.metallic = 0.2
 		if v[2] > 0.0:
 			m.emission_enabled = true
-			m.emission = Color("ffb45a")
+			m.emission = Color("ffb044")
 			m.emission_energy_multiplier = v[2]
 		_m[v[0]] = m
 	for nom: String in ["livre", "rayon", "page"]:
@@ -315,7 +315,7 @@ func _sols() -> void:
 		var garde: Amas = _amas.get("filet")
 		_amas["filet"] = Amas.new()
 		_secteur("filet", _rect(r - 0.045, r + 0.004, y - 0.095, y - 0.052), -demi + 0.6, demi - 0.6, 3.0)
-		var mat := _lumineux(Color("ffe2b0"), Color("ffb45a"), 3.0)
+		var mat := _lumineux(Color("ffe2b0"), Color("ffb044"), 3.0)
 		_filets.append(mat)
 		var mi := _objet((_amas["filet"] as Amas).ajouter_a(ArrayMesh.new()), "liseuse", Transform3D())
 		mi.material_override = mat
