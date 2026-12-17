@@ -107,7 +107,7 @@ func _dessiner_plateau_vide(ci: Variant) -> void:
 		for x in SerpentArcade.NX:
 			if (x + y) % 2 == 0:
 				t.rectangle(Rect2(COIN + Vector2(x, y) * PAS, Vector2(PAS, PAS)), Color("194330"))
-	ci.draw_mesh(t.maillage(), null)
+	ToileCasino.tracer(ci, t)
 
 
 func _dessiner_jeu(ci: Variant) -> void:
