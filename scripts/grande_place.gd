@@ -85,6 +85,7 @@ func construire() -> void:
 	if etape >= 2:
 		_materiaux_place()
 	_dallage()
+	_portail_entree()
 	_fontaine()
 	_escalier_et_terrasse()
 	if maillage_modele(M_CATHEDRALE) and etape >= 1:
@@ -156,6 +157,76 @@ func _marbre(teinte: Color, rugosite: float, decalage: float) -> ORMMaterial3D:
 	m.uv1_offset = Vector3.ONE * decalage
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
+
+
+## Portail monumental de la Grande Place : arche dorée, papillon en vitrail et inscription LIFE.
+## Décor de seuil uniquement ; il ne modifie ni les collisions de circulation ni les interactions.
+func _portail_entree() -> void:
+	var z := 34.0
+	# Deux piles de marbre ivoire, avec socles, chapiteaux et lanternes.
+	for side: float in [-1.0, 1.0]:
+		var x := side * 10.0
+		_bloc(Vector3(3.2, 0.8, 3.2), Vector3(x, 0.4, z), "pierre")
+		_bloc(Vector3(2.45, 10.8, 2.45), Vector3(x, 5.8, z), "marbre", false)
+		for y: float in [1.35, 10.2, 11.0]:
+			_bloc(Vector3(3.0, 0.22, 3.0), Vector3(x, y, z), "or", false)
+		_cone(Vector3(3.1, 2.8, 3.1), Vector3(x, 12.45, z), "toit")
+		_boule(Vector3(0.65, 0.9, 0.65), Vector3(x, 14.25, z), "or_lumineux")
+		_colonne(0.34, 8.8, Vector3(x, 5.8, z + 1.28), "or")
+		_lumiere(Vector3(x, 9.0, z + 1.7), Color("ffc56f"), 1.6, 12.0)
+	# Arche gothique à double nervure, construite en segments pour une silhouette régulière.
+	for ring: int in 2:
+		var radius_x := 10.0 - ring * 0.65
+		var base_y := 10.9 - ring * 0.22
+		var previous := Vector3(-radius_x, base_y, z)
+		for i in range(1, 25):
+			var a := PI - PI * float(i) / 24.0
+			var current := Vector3(cos(a) * radius_x, base_y + sin(a) * 7.0, z)
+			_segment(previous, current, 0.30 if ring == 0 else 0.13, "or" if ring == 0 else "marbre")
+			previous = current
+	# Emblème 3D sculpté du papillon LIFE : ailes en vitrail, nervures en or et auréole.
+	# Le GLB est une vraie scène multi-maillages exportée pour Godot, pas une image plane.
+	var scene_papillon := load("res://modeles/ville/embleme_papillon_portail.glb") as PackedScene
+	if scene_papillon:
+		var embleme := scene_papillon.instantiate()
+		embleme.name = "EmblemePapillon3D"
+		embleme.position = Vector3(0, 14.0, z + 0.18)
+		embleme.scale = Vector3.ONE * 0.92
+		add_child(embleme)
+	else:
+		push_warning("Emblème papillon LIFE absent : conservation du vitrail procédural.")
+	# Vitrail central en forme de papillon, au-dessus du passage.
+	var centre := Vector3(0, 14.0, z + 0.05)
+	for side: float in [-1.0, 1.0]:
+		var wing := _objet(_sphere_unite, "vitrail_aile", _t(centre + Vector3(side * 1.45, 0.15, 0),
+			Vector3(2.35, 2.5, 0.28), Basis(Vector3.BACK, side * 0.34)))
+		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_segment(centre, centre + Vector3(side * 2.0, 1.4, 0.0), 0.11, "or")
+	_colonne(0.25, 2.8, centre + Vector3(0, -0.5, 0.1), "or")
+	_boule(Vector3(0.42, 0.65, 0.42), centre + Vector3(0, 1.35, 0.1), "or_lumineux")
+	# Cartouche de façade et lettrage doré, lisible depuis l'axe d'arrivée.
+	_bloc(Vector3(7.2, 1.35, 0.38), Vector3(0, 10.7, z + 0.1), "pierre_sombre", false)
+	var titre := Label3D.new()
+	titre.name = "InscriptionLIFE"
+	titre.text = "L I F E"
+	titre.font = load("res://polices/Cinzel.ttf")
+	titre.font_size = 72
+	titre.pixel_size = 0.012
+	titre.modulate = Color("ffd98b")
+	titre.position = Vector3(0, 10.72, z + 0.34)
+	titre.rotation.y = PI
+	titre.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	add_child(titre)
+	# Jardinières symétriques et petits arbres d'ornement au pied du portail.
+	for side: float in [-1.0, 1.0]:
+		for i in 3:
+			var x := side * (13.5 + float(i) * 2.8)
+			_bloc(Vector3(2.3, 0.72, 2.3), Vector3(x, 0.36, z - 1.0), "pierre", false)
+			_bloc(Vector3(2.0, 0.16, 2.0), Vector3(x, 0.78, z - 1.0), "or", false)
+			_boule(Vector3(1.35, 1.6, 1.35), Vector3(x, 1.65, z - 1.0), "feuillage")
+			for petale in 5:
+				var a := TAU * float(petale) / 5.0
+				_boule(Vector3(0.24, 0.18, 0.24), Vector3(x + cos(a) * 0.68, 0.98, z - 1.0 + sin(a) * 0.68), "fleurs_roses")
 
 
 # ---------------------------------------------------------------- monument

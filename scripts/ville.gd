@@ -79,6 +79,7 @@ func construire() -> void:
 	_quartiers()
 	if _kit:
 		_kit.terminer()
+	_ornements_cite()
 	_terminer()
 	sans_ombres(self)   # la Cité est surtout cachée par les viaducs : ses ombres ne se voient pas
 	Portee.automatique(self)
@@ -551,6 +552,7 @@ func _rangee_kit(a: Vector2, b: Vector2, cote: Vector2, profondeur_max: float, l
 		elif grandeur > 1.1 and tirage > 0.45 or tirage > 0.85:
 			etages = 3
 		_kit.maison(base, taille, etages, _hasard)
+		_facade_cite(base, largeur, profondeur, etages)
 		_occulteur(Vector3(largeur - 0.6, etages * 3.0 - 0.4, profondeur - 0.6), base * Transform3D(Basis(), Vector3(0, etages * 1.5, 0)))
 		t += largeur
 		# Mitoyenne, ruelle, ou petit jardin avec un cerisier.
@@ -576,3 +578,74 @@ func _occulteur(taille: Vector3, t: Transform3D) -> void:
 	o.occluder = boite
 	o.transform = t
 	add_child(o)
+
+
+# ---------------------------------------------------------------- signature architecturale de la Cité
+
+## Détails communs qui relient les quartiers aux lieux majeurs : ivoire, or chaud et violet LIFE.
+## Les ajouts sont décoratifs et regroupés par matériau via Batisseur._lot ; ils ne changent pas les collisions.
+func _facade_cite(base: Transform3D, largeur: float, profondeur: float, etages: int) -> void:
+	var h := float(etages) * 3.0
+	var z := profondeur * 0.5 + 0.055
+	# Corniche continue et socle de façade.
+	_bloc(Vector3(largeur + 0.28, 0.16, 0.18), base * Vector3(0, 0.38, z), "or", false, base.basis)
+	_bloc(Vector3(largeur + 0.42, 0.22, 0.24), base * Vector3(0, h - 0.22, z), "marbre", false, base.basis)
+	# Pilastres fins, chapiteaux et bandeaux entre les étages.
+	for x: float in [-largeur * 0.46, largeur * 0.46]:
+		_bloc(Vector3(0.16, h - 0.65, 0.20), base * Vector3(x, h * 0.5, z), "marbre", false, base.basis)
+		_bloc(Vector3(0.34, 0.13, 0.30), base * Vector3(x, h - 0.42, z + 0.015), "or", false, base.basis)
+	for niveau in range(1, etages):
+		_bloc(Vector3(largeur + 0.18, 0.12, 0.20), base * Vector3(0, float(niveau) * 3.0, z), "or", false, base.basis)
+	# Médaillon papillon discret au-dessus de la porte, côté rue.
+	_boule(Vector3(0.34, 0.34, 0.12), base * Vector3(0, 2.82, z + 0.075), "or_lumineux")
+	# Les petites baies reçoivent des appuis et des linteaux dorés, sans masquer le vitrage.
+	var nb_baies := maxi(1, int(largeur / 2.8))
+	for i in nb_baies:
+		var x := (float(i) + 0.5) / float(nb_baies) * largeur - largeur * 0.5
+		for niveau in etages:
+			var y := float(niveau) * 3.0 + 1.85
+			_bloc(Vector3(1.05, 0.09, 0.16), base * Vector3(x, y - 0.78, z + 0.045), "or", false, base.basis)
+			_bloc(Vector3(1.05, 0.09, 0.16), base * Vector3(x, y + 0.78, z + 0.045), "marbre", false, base.basis)
+
+
+## Petits salons urbains aux carrefours : jardinières, lanternes et étendards papillon.
+func _ornements_cite() -> void:
+	var carrefours: Array[Vector3] = [
+		Vector3(-80, 0, 42), Vector3(80, 0, 42),
+		Vector3(-80, 0, 66), Vector3(80, 0, 66),
+		Vector3(0, 0, 66), Vector3(0, 0, -90),
+	]
+	for index in carrefours.size():
+		var c := carrefours[index]
+		# Deux jardinières décalées du flux piéton.
+		for side: float in [-1.0, 1.0]:
+			var p := c + Vector3(side * 6.0, 0, 3.8)
+			_bloc(Vector3(1.8, 0.58, 1.8), p + Vector3(0, 0.29, 0), "marbre", false)
+			_bloc(Vector3(1.92, 0.10, 1.92), p + Vector3(0, 0.62, 0), "or", false)
+			_massif(p + Vector3(0, 0.66, 0))
+		# Une lanterne à papillon donne un repère lumineux à chaque carrefour.
+		var lp := c + Vector3(0, 0, -5.2)
+		_lanterne(lp)
+		_lumiere(lp + Vector3(0, 4.0, 0), Color("ffc77c"), 1.25, 11.0)
+		if index % 2 == 0:
+			_etendard_cite(c + Vector3(0, 0, 5.8))
+	# Accentuer les deux portes de la ville avec des colonnettes et des médaillons.
+	for porte: Vector2 in [PORTE, PORTE_EST]:
+		for side: float in [-1.0, 1.0]:
+			var p := Vector3(porte.x + side * 8.2, 0, porte.y)
+			_colonne(0.18, 4.6, p + Vector3(0, 2.3, 0), "or")
+			_boule(Vector3(0.48, 0.62, 0.48), p + Vector3(0, 4.85, 0), "or_lumineux")
+	# Un fil de guirlandes au-dessus de la Grande-Rue, sans descendre dans le gabarit des joueurs.
+	for z: float in [48.0, 58.0]:
+		var points := PackedVector3Array([Vector3(-5.0, 8.2, z), Vector3(0, 7.3, z), Vector3(5.0, 8.2, z)])
+		_segment(points[0], points[1], 0.045, "or")
+		_segment(points[1], points[2], 0.045, "or")
+		_lanterne(Vector3(0, 7.15, z))
+
+
+## Étendard LIFE simplifié pour les carrefours : tissu violet, traverse et pointe dorée.
+func _etendard_cite(pied: Vector3) -> void:
+	_colonne(0.10, 3.8, pied + Vector3(0, 1.9, 0), "or")
+	_bloc(Vector3(1.05, 1.55, 0.07), pied + Vector3(0.57, 3.0, 0), "etendard", false)
+	_bloc(Vector3(1.18, 0.10, 0.12), pied + Vector3(0.57, 3.82, 0), "or", false)
+	_boule(Vector3(0.24, 0.34, 0.24), pied + Vector3(0, 3.95, 0), "or_lumineux")
