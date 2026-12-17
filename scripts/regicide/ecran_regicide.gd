@@ -567,7 +567,7 @@ func _dessiner_fond(ci: Variant) -> void:
 	filigrane.ajouter(DessinCasino.trace("papillon_or"))
 	t.plume = 0.0
 	t.ajouter(filigrane, Transform2D(0.0, Vector2(420, 420), 0.0, Vector2(640, 320)), Color(1, 1, 1, 0.05))
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 
 
 func _dessiner(ci: Variant) -> void:

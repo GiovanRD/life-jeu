@@ -371,7 +371,7 @@ func _dessiner_table(ci: Variant) -> void:
 	pap.ajouter(DessinCasino.trace("papillon_or"))
 	t.plume = 0.0
 	t.ajouter(pap, Transform2D(0.0, Vector2(150, 150), 0.0, Vector2(640, 405)), Color(1, 1, 1, 0.16))
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 	DessinCasino.texte(ci, "LE CROUPIER RESTE À 17  ·  BLACKJACK PAYÉ 3 POUR 2", Vector2(640, 524 + 12), 15, Color("e8c777", 0.8))
 	for i in 3:
 		DessinCasino.carte(ci, SABOT + Vector2(i * 3, 30 - i * 3), 66, 0, -1.0, 0.5)

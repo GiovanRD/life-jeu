@@ -300,7 +300,7 @@ func _dessiner_grille(ci: Variant) -> void:
 	for y in _n + 1:
 		for x in _n + 1:
 			t.disque(COIN + Vector2(x, y) * pas, clampf(pas * 0.06, 2.0, 4.5), Color("f0e2ff"), 8)
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 	for i in _n * _n:
 		var c: String = jeu["grille"][i]
 		if c == ".":

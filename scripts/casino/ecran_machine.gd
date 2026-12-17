@@ -199,7 +199,7 @@ func _dessiner_fond(ci: Variant) -> void:
 	t.aplat(TraceCasino.pave(r.grow(1), 14), Color("2a0d4e"))
 	t.plume = 0.0
 	t.ajouter(DessinCasino.trace("papillon_feu"), Transform2D(0.0, Vector2(58, 58), 0.0, Vector2(495, 112)))
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 
 
 func _dessiner_rouleau(ci: Variant, i: int) -> void:

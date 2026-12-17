@@ -19,25 +19,25 @@ const AUTO := -1
 
 ## Réglages qui changent avec l'éveil : [endormi, éveillé].
 const REGLAGES := {
-	"hauteur_soleil": [5.0, 14.0],          # degrés au-dessus de l'horizon
-	"energie_soleil": [1.0, 3.25],
-	"energie_ciel": [0.34, 0.52],
-	"ambiante": [0.25, 0.44],
-	"exposition": [0.86, 0.96],
-	"saturation": [0.90, 1.28],
-	"contraste": [1.08, 1.18],
+	"hauteur_soleil": [6.0, 17.0],          # degrés au-dessus de l'horizon
+	"energie_soleil": [0.9, 2.6],
+	"energie_ciel": [0.3, 0.48],
+	"ambiante": [0.22, 0.4],
+	"exposition": [0.85, 1.0],
+	"saturation": [0.8, 1.15],
+	"contraste": [1.08, 1.12],
 	"luminosite": [1.0, 1.02],
-	"glow": [0.50, 1.28],
-	"bloom": [0.035, 0.19],
-	"brouillard": [0.0014, 0.0023],         # densité du brouillard volumétrique
+	"glow": [0.45, 1.0],
+	"bloom": [0.0, 0.0],
+	"brouillard": [0.0015, 0.0018],         # densité du brouillard volumétrique
 	"brume": [0.0005, 0.0004],             # brouillard de profondeur (perspective aérienne)
 }
 const SOLEIL_DORT := Color(0.55, 0.64, 0.95)
-const SOLEIL_EVEIL := Color(1.0, 0.58, 0.25)
+const SOLEIL_EVEIL := Color(1.0, 0.70, 0.40)
 const BRUME_DORT := Color(0.22, 0.25, 0.38)
-const BRUME_EVEIL := Color(0.82, 0.48, 0.48)
+const BRUME_EVEIL := Color(1.0, 0.72, 0.55)
 const VOLUME_DORT := Color(0.35, 0.4, 0.55)
-const VOLUME_EVEIL := Color(0.92, 0.67, 0.55)
+const VOLUME_EVEIL := Color(1.0, 0.85, 0.65)
 const LUEUR_VOLUME_DORT := Color(0.004, 0.006, 0.012)
 const LUEUR_VOLUME_EVEIL := Color(0.02, 0.012, 0.02)
 
@@ -63,12 +63,7 @@ var _remontees := 0
 func _ready() -> void:
 	ciel = ShaderMaterial.new()
 	ciel.shader = load("res://shaders/ciel.gdshader")
-	var panorama: Texture2D = load(CIEL_HDR)
-	# Les archives GitHub peuvent ne contenir que les pointeurs Git LFS des HDR.
-	# Ce panorama 2D intégré garantit un ciel LIFE cohérent même sans le fichier lourd.
-	if panorama == null:
-		panorama = load("res://textures/ciel/life_sunset_fallback.png")
-	ciel.set_shader_parameter("panorama", panorama)
+	ciel.set_shader_parameter("panorama", load(CIEL_HDR))
 
 	environnement = Environment.new()
 	environnement.background_mode = Environment.BG_SKY
@@ -102,8 +97,8 @@ func _ready() -> void:
 	for i in 7:
 		environnement.set_glow_level(i, [0.0, 0.6, 1.0, 1.0, 0.8, 0.6, 0.0][i])
 	environnement.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	environnement.glow_hdr_threshold = 1.7
-	environnement.glow_hdr_scale = 1.8
+	environnement.glow_hdr_threshold = 2.0
+	environnement.glow_hdr_scale = 1.6
 	environnement.glow_strength = 1.0
 
 	# Brouillard de profondeur (perspective aérienne, teintée vers le soleil).

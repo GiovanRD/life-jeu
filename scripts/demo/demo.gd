@@ -292,10 +292,8 @@ func _exit_tree() -> void:
 ## Point de départ du mode Auto : « bas » sur un téléphone, « moyen » sur une carte graphique intégrée,
 ## « haut » sur une carte dédiée. Il s'ajuste ensuite à la fluidité mesurée.
 static func qualite_par_defaut() -> int:
-	# Profil équilibré au démarrage sur téléphone : résolution et ombres modérées.
-	# Le mode Auto peut ensuite réduire la qualité si la fréquence d'images baisse.
 	if OS.has_feature("mobile"):
-		return 1
+		return 0
 	return 1 if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU else 2
 
 

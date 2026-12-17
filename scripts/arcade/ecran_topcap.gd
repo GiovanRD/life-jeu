@@ -131,7 +131,7 @@ func _dessiner_plateau_vide(ci: Variant) -> void:
 			for k in 4:      # veines du bois
 				var h := c.position.y + 11.0 + k * 18.0 + (x * 7 + y * 5 + k * 3) % 9
 				t.ligne(PackedVector2Array([Vector2(c.position.x, h), Vector2(c.get_center().x, h + 2.5), Vector2(c.end.x, h)]), 1.2, Color("6b4020", 0.28))
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 
 
 func _dessiner_jeu(ci: Variant) -> void:

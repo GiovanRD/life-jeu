@@ -192,8 +192,8 @@ func _materiaux() -> void:
 	_mat_pierre.set_shader_parameter("socle", PIEDESTAL)
 	_m["statue"] = _mat_pierre
 	var roche := _shader("pierre")
-	roche.set_shader_parameter("pierre", Color(0.57, 0.48, 0.39))
-	roche.set_shader_parameter("patine", Color(0.28, 0.22, 0.20))
+	roche.set_shader_parameter("pierre", Color(0.50, 0.44, 0.37))
+	roche.set_shader_parameter("patine", Color(0.25, 0.22, 0.20))
 	_m["roche_moussue"] = roche
 	_mat_ecorce = _shader("ecorce")
 	_mat_ecorce.set_shader_parameter("hauteur", CHENE_HAUT)
@@ -203,7 +203,7 @@ func _materiaux() -> void:
 	_m["ecorce_bois"] = tronc
 	_mat_feuilles_chene = _shader("feuilles")
 	_mat_feuilles_chene.set_shader_parameter("mailles", 11.0)
-	_mat_feuilles_chene.set_shader_parameter("part_doree", 0.34)
+	_mat_feuilles_chene.set_shader_parameter("part_doree", 0.24)
 	var bois := _shader("feuilles")
 	bois.set_shader_parameter("mailles", 13.0)
 	bois.set_shader_parameter("part_doree", 0.12)
@@ -220,8 +220,8 @@ func _materiaux() -> void:
 	chute.set_shader_parameter("opacite", 0.95)
 	_m["cascade_source"] = chute
 	var eau := (_m["eau_lac"] as ShaderMaterial).duplicate() as ShaderMaterial
-	eau.set_shader_parameter("couleur_fond", Color("1b2b27"))
-	eau.set_shader_parameter("couleur_ciel", Color("eab078"))
+	eau.set_shader_parameter("couleur_fond", Color("1a2a22"))
+	eau.set_shader_parameter("couleur_ciel", Color("e0a468"))
 	eau.set_shader_parameter("agitation", 0.7)
 	_m["eau_mare"] = eau
 

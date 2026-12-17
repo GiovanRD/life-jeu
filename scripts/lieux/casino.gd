@@ -371,22 +371,22 @@ func _materiaux() -> void:
 	_m["ciel"] = _mat_ciel
 	_m["tapis"] = _shader("tapis")
 	_m["marbre_noir"] = _shader("marbre")
-	_m["fond_enseigne"] = _pierre(Color("160d20"), 0.25, 0.2, 0.6)      # uni : les lettres se lisent de loin
+	_m["fond_enseigne"] = _pierre(Color("1c0f1c"), 0.25, 0.2, 0.6)      # uni : les lettres se lisent de loin
 	_m["neon"] = _shader("neon")
-	_m["neon_violet"] = _shader("neon", {"couleur": Color("bd70ff"), "energie": 2.0})
+	_m["neon_violet"] = _shader("neon", {"couleur": Color("c060ff"), "energie": 2.0})
 	_m["onyx"] = _shader("onyx")
 	_m["lueur"] = _shader("lueur")
 	_m["ampoules"] = _shader("ampoules")
 	_m["cristaux"] = _shader("ampoules", {"energie": 1.75, "pas": 23.0, "vitesse": 0.22, "relief": 0.5, "facettes": 1.0, "dore": Color("ffcd8a")})
 	_mats_ampoules = [_m["ampoules"], _m["cristaux"]]
-	_m["acajou"] = _pierre(Color("552019"), 0.35, 0.3, 0.8)
+	_m["acajou"] = _pierre(Color("6b2417"), 0.35, 0.3, 0.8)
 	_m["or_texte"] = _lumineux(Color("ffe0a0"), Color("ffc070"), 2.4)
 	_m["filet"] = _lumineux(Color("ffdca0"), Color("ffa848"), 2.4)
 	_m["filet_violet"] = _lumineux(Color("d9a0ff"), Color("a040ff"), 2.6)
 	_m["globe"] = _lumineux(Color("ffe9bf"), Color("ffab4c"), 3.2)
 	_m["fond_bar"] = _lumineux(Color("6a3416"), Color("ff9440"), 0.55)
 	_m["plateau"] = _pierre(Color("4a3a3e"), 0.18, 0.15, 0.8)
-	for v: Array in [["velours_orange", Color("a94a19"), Color("32102b")], ["velours_rouge", Color("5b1538"), Color("210b24")]]:
+	for v: Array in [["velours_orange", Color("cf6a1e"), Color("3a1404")], ["velours_rouge", Color("8f1420"), Color("2a0306")]]:
 		var m := _pierre(v[1], 0.85, 0.25, 2.5)
 		m.rim_enabled = true
 		m.rim = 0.5
@@ -419,12 +419,12 @@ func _materiaux() -> void:
 	var dome := _vitrail(2, false)
 	dome.set_shader_parameter("energie", 1.0)
 	dome.set_shader_parameter("cellules", 6.0)
-	dome.set_shader_parameter("c_milieu", Color("c56bdc"))
+	dome.set_shader_parameter("c_milieu", Color("d86bd0"))
 	_m["verriere_dome"] = dome
 	var toit := (_m["paves"] as ShaderMaterial).duplicate() as ShaderMaterial
 	toit.set_shader_parameter("taille_dalle", 1.1)
-	toit.set_shader_parameter("couleur_a", Color("6c4a83"))
-	toit.set_shader_parameter("couleur_b", Color("432b5b"))
+	toit.set_shader_parameter("couleur_a", Color("a988b8"))
+	toit.set_shader_parameter("couleur_b", Color("8a6aa0"))
 	toit.set_shader_parameter("couleur_joint", Color("c99a58"))
 	_m["terrasse"] = toit
 	var chute := ShaderMaterial.new()

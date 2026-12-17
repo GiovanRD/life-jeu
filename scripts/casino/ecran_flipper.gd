@@ -289,7 +289,7 @@ func _dessiner_plateau(ci: Variant) -> void:
 			t.ligne(m, 7.0, Color("b97c22"))
 	for m in murs:
 		t.ligne(m, 2.6, Color("ffeaa8"))
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 	for i in 4:
 		var p := PhysiqueFlipper.LETTRES[i]
 		var on := jeu != null and jeu.lettres[i]

@@ -7,12 +7,12 @@ extends RefCounted
 ## Les tailles sont en unités de l'écran virtuel (environ 640 de haut sur iPhone en paysage,
 ## 720 sur un PC en 1600×900).
 
-const OR := Color("eab34a")
-const OR_CLAIR := Color("ffe8b5")
+const OR := Color("e8b44c")
+const OR_CLAIR := Color("ffe6a3")
 const OR_SOMBRE := Color("8a5a1c")
-const VIOLET := Color(0.12, 0.045, 0.19, 0.88)
-const VIOLET_VIF := Color("713b91")
-const VIOLET_NUIT := Color("160b22")
+const VIOLET := Color(0.13, 0.06, 0.2, 0.85)
+const VIOLET_VIF := Color("5b2d8a")
+const VIOLET_NUIT := Color("1a0b29")
 const BLANC := Color(1.0, 0.97, 0.92)
 const CONTOUR := Color(0.08, 0.02, 0.12)
 const OMBRE := Color(0, 0, 0, 0.5)

@@ -465,7 +465,7 @@ func cadre_plateau(ci: Variant, r: Rect2) -> void:
 	t.aplat(TraceCasino.pave(r.grow(-3), 34, 10), Color("a8671a"))
 	t.degrade(TraceCasino.pave(r.grow(-5), 33, 10), Color("7a4a14"), Color("ffd98a"), r.get_center())
 	t.degrade(TraceCasino.pave(r.grow(-11), 28, 10), Color("160822"), Color("43205f"), r.get_center())
-	ToileCasino.tracer(ci, t)
+	ci.draw_mesh(t.maillage(), null)
 
 
 func _dessiner_fond(ci: Variant) -> void:

@@ -110,13 +110,13 @@ func _l2(x: float, z: float) -> Vector2:
 func _materiaux() -> void:
 	_m["roue_monarque"] = _verre({"nervures": 13.0, "rangs": 3.0, "trait": 0.013, "bordure": 0.17, "energie": 1.7})
 	_m["roue_papillon_or"] = _verre({"nervures": 8.0, "rangs": 2.0, "trait": 0.016, "bordure": 0.12, "energie": 2.2,
-			"c_bord": Color("ffad43"), "plomb": Color("59351c")})
-	_m["roue_petale"] = _verre({"nervures": 2.0, "rangs": 3.0, "trait": 0.02, "energie": 1.35, "c_coeur": Color("ffc0e8"),
-			"c_milieu": Color("b85bd8"), "c_bord": Color("6332a4"), "plomb": Color("d8b16b")})
+			"c_bord": Color("ff9a2e"), "plomb": Color("6a3a12")})
+	_m["roue_petale"] = _verre({"nervures": 2.0, "rangs": 3.0, "trait": 0.02, "energie": 1.35, "c_coeur": Color("ffb0ec"),
+			"c_milieu": Color("d45ce8"), "c_bord": Color("7a34d0"), "plomb": Color("caa052")})
 	_m["roue_toit"] = _verre({"nervures": 12.0, "rangs": 3.0, "trait": 0.010, "bordure": 0.0, "energie": 0.95,
-			"c_coeur": Color("ffb24e"), "c_milieu": Color("e45cc4"), "c_bord": Color("8440d8"), "plomb": Color("342038")})
+			"c_coeur": Color("ffb24e"), "c_milieu": Color("e45cc4"), "c_bord": Color("8440d8"), "plomb": Color("3a2030")})
 	_m["roue_tympan"] = _verre({"nervures": 16.0, "rangs": 3.0, "trait": 0.009, "energie": 1.7,
-			"c_coeur": Color("ffc04e"), "c_milieu": Color("ff8c43"), "c_bord": Color("9b48c7"), "plomb": Color("342038")})
+			"c_coeur": Color("ffc04e"), "c_milieu": Color("ff7a3a"), "c_bord": Color("b23ae0"), "plomb": Color("3a2030")})
 	var guirlande := ShaderMaterial.new()
 	guirlande.shader = load("res://shaders/lieux/roue_ampoules.gdshader")
 	_m["roue_ampoule"] = guirlande
